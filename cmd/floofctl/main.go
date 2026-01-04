@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/creack/pty"
 	"github.com/floof-os/floofos-cli/internal/readline"
 	"github.com/floof-os/floofos-cli/internal/security"
 	"github.com/floof-os/floofos-cli/internal/snmp"
@@ -136,11 +137,11 @@ var completionTree = map[string][]string{
 		"log",
 		"protocol",
 		"resource",
+		"service",
 		"system",
 		"traffic",
 		"users",
 		"security",
-		"snmp",
 		"version",
 		"hardware-interfaces",
 		"runtime",
@@ -333,13 +334,20 @@ var completionTree = map[string][]string{
 	"show security": {
 		"firewall",
 		"fail2ban",
-		"ssh-keys",
-		"ssh-config",
 		"rate-limit",
 	},
 	"show security firewall": {
 		"status",
 		"rules",
+	},
+	"show service": {
+		"ssh",
+		"snmp",
+	},
+	"show service snmp": {
+		"status",
+		"config",
+		"statistics",
 	},
 	"show security fail2ban": {
 		"status",
@@ -357,7 +365,6 @@ var completionTree = map[string][]string{
 		"system",
 		"security",
 		"service",
-		"snmp",
 		"interface",
 		"ip",
 		"ip6",
@@ -372,6 +379,7 @@ var completionTree = map[string][]string{
 		"root-login",
 		"password-auth",
 		"listen-address",
+		"key",
 	},
 	"set service ssh port": {
 		"<1-65535>",
@@ -497,7 +505,6 @@ var completionTree = map[string][]string{
 	"set security": {
 		"firewall",
 		"fail2ban",
-		"ssh-key",
 		"rate-limit",
 	},
 	"set security firewall": {
@@ -571,7 +578,6 @@ var completionTree = map[string][]string{
 	"delete memif":         {},
 	"delete security": {
 		"firewall",
-		"ssh-key",
 	},
 	"delete security firewall": {
 		"rule",
@@ -585,6 +591,7 @@ var completionTree = map[string][]string{
 		"root-login",
 		"password-auth",
 		"listen-address",
+		"key",
 	},
 	"delete service snmp": {
 		"community",
@@ -1274,12 +1281,10 @@ func showHelp(line string) {
 			output.WriteString("  all           Global configuration\n")
 			output.WriteString("  hostname      System hostname\n")
 			output.WriteString("  protocol      Routing protocol configuration\n")
-			output.WriteString("  security [ firewall | fail2ban | ssh-key ]\n")
+			output.WriteString("  security [ firewall | fail2ban ]\n")
 			output.WriteString("                Security and access control\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
 			output.WriteString("                Service configuration\n")
-			output.WriteString("  snmp [ enable | community | location ]\n")
-			output.WriteString("                SNMP monitoring agent (deprecated: use set service snmp)\n")
 			output.WriteString("  system        System configuration\n")
 			vppCmd := exec.Command("vppctl", "set", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
@@ -1310,6 +1315,8 @@ func showHelp(line string) {
 			fmt.Println("                Password authentication (default: enable)")
 			fmt.Println("  listen-address <ip>")
 			fmt.Println("                Listen address (default: 0.0.0.0, ::)")
+			fmt.Println("  key <username> <public-key>")
+			fmt.Println("                Add SSH public key for user")
 			return
 		}
 
@@ -1336,6 +1343,18 @@ func showHelp(line string) {
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "listen-address" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <ip-address>  IP address to listen on")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <username>    Username to add SSH key for")
+			return
+		}
+
+		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <public-key>  SSH public key (ssh-rsa/ssh-ed25519 ...)")
 			return
 		}
 
@@ -1424,8 +1443,6 @@ func showHelp(line string) {
 			fmt.Println("                Firewall configuration (nftables)")
 			fmt.Println("  fail2ban [ enable | disable | maxretry ]")
 			fmt.Println("                Intrusion prevention system")
-			fmt.Println("  ssh-key <username> key <public-key>")
-			fmt.Println("                SSH public key authentication")
 			fmt.Println("  rate-limit ssh <connections-per-minute>")
 			fmt.Println("                SSH connection rate limiting")
 			return
@@ -1506,12 +1523,6 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "ssh-key" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <username>    Username to add SSH key for")
-			return
-		}
-
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Unique rule name")
@@ -1527,87 +1538,6 @@ func showHelp(line string) {
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <seconds>     Ban duration in seconds (default: 600)")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "ssh-key" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <username>    Username to add SSH key for")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "set" && args[1] == "snmp" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  community <string>")
-			fmt.Println("                SNMP community string (read-only)")
-			fmt.Println("  contact <email>")
-			fmt.Println("                System contact email")
-			fmt.Println("  enable        Enable SNMP agent")
-			fmt.Println("  disable       Disable SNMP agent")
-			fmt.Println("  location <string>")
-			fmt.Println("                Physical location description")
-			fmt.Println("  polling-interval <seconds>")
-			fmt.Println("                VPP stats polling interval (default: 30)")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "enable" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <cr>          Enable SNMP agent")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "disable" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <cr>          Disable SNMP agent")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "community" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <string>      SNMP community string")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "location" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <string>      Physical location description")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "contact" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <email>       System contact email")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "polling-interval" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <seconds>     VPP stats polling interval")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "community" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <string>      SNMP community string for read-only access")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "location" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <string>      Physical location description")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "contact" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <email>       System contact email address")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "snmp" && args[2] == "polling-interval" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <seconds>     VPP stats polling interval (default: 30)")
 			return
 		}
 
@@ -1780,8 +1710,6 @@ func showHelp(line string) {
 			fmt.Println("                Firewall configuration and status")
 			fmt.Println("  fail2ban [ status | banned ]")
 			fmt.Println("                Intrusion prevention status")
-			fmt.Println("  ssh-keys      SSH public keys")
-			fmt.Println("  ssh-config    SSH daemon configuration")
 			fmt.Println("  rate-limit    Connection rate limiting")
 			return
 		}
@@ -1802,18 +1730,32 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "show" && args[1] == "snmp" {
+		if len(args) == 2 && args[0] == "show" && args[1] == "traffic" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  interface     Real-time interface traffic monitoring")
+			return
+		}
+
+		if len(args) == 2 && args[0] == "show" && args[1] == "service" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show all services status")
+			fmt.Println("  ssh           SSH service configuration")
+			fmt.Println("  snmp          SNMP service status")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "ssh" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show SSH configuration")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "snmp" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          SNMP status")
 			fmt.Println("  status        Agent status and uptime")
 			fmt.Println("  config        Current configuration")
 			fmt.Println("  statistics    Query statistics")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "traffic" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  interface     Real-time interface traffic monitoring")
 			return
 		}
 
@@ -1877,8 +1819,8 @@ func showHelp(line string) {
 			output.WriteString("Possible completions:\n")
 			output.WriteString("  user <username>\n")
 			output.WriteString("                Delete CLI user\n")
-			output.WriteString("  security [ firewall | ssh-key ]\n")
-			output.WriteString("                Delete security configurations\n")
+			output.WriteString("  security firewall rule <name>\n")
+			output.WriteString("                Delete firewall rule\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
 			output.WriteString("                Reset service configurations to default\n")
 			vppCmd := exec.Command("vppctl", "delete", "?")
@@ -1919,12 +1861,26 @@ func showHelp(line string) {
 			fmt.Println("  password-auth Reset password-auth to default (enable)")
 			fmt.Println("  listen-address")
 			fmt.Println("                Reset listen-address to default (0.0.0.0, ::)")
+			fmt.Println("  key <username>")
+			fmt.Println("                Delete SSH keys for user")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <username>    Username to delete SSH keys for")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Reset to default")
+			return
+		}
+
+		if len(args) == 5 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Delete SSH keys for user")
 			return
 		}
 
@@ -1947,32 +1903,12 @@ func showHelp(line string) {
 			fmt.Println("Possible completions:")
 			fmt.Println("  firewall rule <name>")
 			fmt.Println("                Delete firewall rule")
-			fmt.Println("  ssh-key <username>")
-			fmt.Println("                Delete SSH public key")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" {
 			fmt.Println("Possible completions:")
 			fmt.Println("  rule <name>   Delete firewall rule by name")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "ssh-key" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <username>    Delete SSH key for user")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  rule <name>   Delete firewall rule by name")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "ssh-key" {
-			fmt.Println("Possible completions:")
-			fmt.Println("  <username>    Delete SSH key for user")
 			return
 		}
 
@@ -2849,12 +2785,10 @@ func executeFloofOS(line string) {
 			}
 		} else if args[1] == "security" {
 			handleSecuritySetCommands(args[2:])
-		} else if args[1] == "snmp" {
-			handleSNMPSetCommands(args[2:])
 		} else if args[1] == "service" {
 			handleServiceSetCommands(args[2:])
 		} else {
-			fmt.Println("Unknown set parameter. Available: hostname, all, bgp, system, security, service, snmp")
+			fmt.Println("Unknown set parameter. Available: hostname, all, bgp, system, security, service")
 		}
 
 	case "create":
@@ -2906,8 +2840,8 @@ func executeFloofOS(line string) {
 			showTrafficInterface(args[3])
 		} else if len(args) >= 2 && args[1] == "security" {
 			handleSecurityShowCommands(args[2:])
-		} else if len(args) >= 2 && args[1] == "snmp" {
-			handleSNMPShowCommands(args[2:])
+		} else if len(args) >= 2 && args[1] == "service" {
+			handleServiceShowCommands(args[2:])
 		} else if len(args) == 1 {
 			showConfiguration()
 		} else {
@@ -3632,22 +3566,30 @@ func showConfiguration() {
 		}
 	}
 
-	sshLines = append(sshLines, fmt.Sprintf("set service ssh port %s", sshPort))
-	if len(sshListenAddrs) > 0 {
+	if sshPort != "22" {
+		sshLines = append(sshLines, fmt.Sprintf("set service ssh port %s", sshPort))
+	}
+	isDefaultListenAddr := len(sshListenAddrs) == 0 ||
+		(len(sshListenAddrs) == 2 && ((sshListenAddrs[0] == "0.0.0.0" && sshListenAddrs[1] == "::") ||
+			(sshListenAddrs[0] == "::" && sshListenAddrs[1] == "0.0.0.0")))
+	if !isDefaultListenAddr && len(sshListenAddrs) > 0 {
 		for _, addr := range sshListenAddrs {
 			sshLines = append(sshLines, fmt.Sprintf("set service ssh listen-address %s", addr))
 		}
-	} else {
-		sshLines = append(sshLines, "set service ssh listen-address 0.0.0.0")
-		sshLines = append(sshLines, "set service ssh listen-address ::")
 	}
-	sshLines = append(sshLines, fmt.Sprintf("set service ssh root-login %s", sshRootLogin))
-	sshLines = append(sshLines, fmt.Sprintf("set service ssh password-auth %s", sshPasswordAuth))
+	if sshRootLogin != "disable" {
+		sshLines = append(sshLines, fmt.Sprintf("set service ssh root-login %s", sshRootLogin))
+	}
+	if sshPasswordAuth != "enable" {
+		sshLines = append(sshLines, fmt.Sprintf("set service ssh password-auth %s", sshPasswordAuth))
+	}
 
-	for _, l := range sshLines {
-		output.WriteString(l + "\n")
+	if len(sshLines) > 0 {
+		for _, l := range sshLines {
+			output.WriteString(l + "\n")
+		}
+		output.WriteString("!\n")
 	}
-	output.WriteString("!\n")
 
 	snmpdActive := false
 	cmd = exec.Command("systemctl", "is-active", "snmpd-dataplane.service")
@@ -3950,7 +3892,7 @@ func isFloofOSCommand(line string) bool {
 		return true
 	}
 	if firstWord == "delete" && len(args) >= 2 {
-		if args[1] == "user" || args[1] == "security" {
+		if args[1] == "user" || args[1] == "security" || args[1] == "service" {
 			return true
 		}
 	}
@@ -3958,7 +3900,7 @@ func isFloofOSCommand(line string) bool {
 	if firstWord == "set" && len(args) >= 2 {
 		secondWord := args[1]
 		if secondWord == "protocol" || secondWord == "bgp" || secondWord == "hostname" ||
-			secondWord == "security" || secondWord == "snmp" ||
+			secondWord == "security" || secondWord == "service" ||
 			secondWord == "all" {
 			return true
 		}
@@ -3972,7 +3914,7 @@ func isFloofOSCommand(line string) bool {
 		secondWord := args[1]
 		if secondWord == "configuration" || secondWord == "backups" || secondWord == "backup" ||
 			secondWord == "system" || secondWord == "resource" || secondWord == "users" || secondWord == "log" ||
-			secondWord == "security" || secondWord == "snmp" {
+			secondWord == "security" || secondWord == "service" {
 			return true
 		}
 		if secondWord == "traffic" && len(args) >= 4 && args[2] == "interface" {
@@ -4497,26 +4439,93 @@ func showTracerouteHelp() {
 }
 
 func executeStartShell() {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/bash"
+	fmt.Print("Root password: ")
+
+	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	if err != nil {
+		fmt.Println("\nError reading password")
+		return
+	}
+
+	var password []byte
+	for {
+		var buf [1]byte
+		_, err := os.Stdin.Read(buf[:])
+		if err != nil {
+			term.Restore(int(os.Stdin.Fd()), oldState)
+			fmt.Println("\nError reading password")
+			return
+		}
+
+		if buf[0] == '\r' || buf[0] == '\n' {
+			break
+		}
+
+		if buf[0] == 127 || buf[0] == 8 {
+			if len(password) > 0 {
+				password = password[:len(password)-1]
+				fmt.Print("\b \b")
+			}
+			continue
+		}
+
+		if buf[0] == 3 {
+			term.Restore(int(os.Stdin.Fd()), oldState)
+			fmt.Println("\nCancelled")
+			return
+		}
+
+		password = append(password, buf[0])
+		fmt.Print("*")
+	}
+
+	term.Restore(int(os.Stdin.Fd()), oldState)
+	fmt.Println()
+
+	if len(password) == 0 {
+		fmt.Println("Authentication failed")
+		return
+	}
+
+	verifyCmd := exec.Command("su", "-c", "exit", "root")
+	verifyCmd.Stdin = strings.NewReader(string(password) + "\n")
+	if err := verifyCmd.Run(); err != nil {
+		fmt.Println("Authentication failed")
+		return
 	}
 
 	fmt.Println("Starting shell session...")
 	fmt.Println("Type 'exit' to return to FloofOS CLI")
 	fmt.Println()
 
-	cmd := exec.Command(shell)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		fmt.Printf("Shell session ended: %v\n", err)
-	} else {
-		fmt.Println()
-		fmt.Println("Returned to FloofOS CLI")
+	shellCmd := exec.Command("su", "-", "root")
+	ptmx, err := pty.Start(shellCmd)
+	if err != nil {
+		fmt.Printf("Error starting shell: %v\n", err)
+		return
 	}
+	defer ptmx.Close()
+
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		ptmx.Write([]byte(string(password) + "\n"))
+	}()
+
+	oldTermState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+	defer term.Restore(int(os.Stdin.Fd()), oldTermState)
+
+	go func() {
+		io.Copy(ptmx, os.Stdin)
+	}()
+	io.Copy(os.Stdout, ptmx)
+
+	shellCmd.Wait()
+	fmt.Println()
+	fmt.Println("Returned to FloofOS CLI")
 }
 
 func executePing(args []string) {
@@ -5634,7 +5643,7 @@ func formatTraffic(bitsPerSec float64) (float64, string) {
 
 func handleSecuritySetCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: set security <firewall|fail2ban|ssh-key>")
+		fmt.Println("Usage: set security <firewall|fail2ban>")
 		return
 	}
 
@@ -5811,24 +5820,8 @@ func handleSecuritySetCommands(args []string) {
 			fmt.Println("Unknown fail2ban command. Use: enable, disable, maxretry, bantime")
 		}
 
-	case "ssh-key":
-		if len(args) < 4 || args[2] != "key" {
-			fmt.Println("Usage: set security ssh-key <username> key <public-key>")
-			return
-		}
-		username := args[1]
-		publicKey := strings.Join(args[3:], " ")
-
-		if err := security.AddSSHKey(username, publicKey); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to add SSH key for %s: %v", username, err))
-		} else {
-			fmt.Printf("SSH public key added for user '%s'\n", username)
-			auditLogInfo(fmt.Sprintf("Added SSH key for user: %s", username))
-		}
-
 	default:
-		fmt.Println("Unknown security command. Use: firewall, fail2ban, ssh-key")
+		fmt.Println("Unknown security command. Use: firewall, fail2ban")
 	}
 }
 
@@ -5929,8 +5922,23 @@ func handleServiceSetCommands(args []string) {
 				auditLogInfo(fmt.Sprintf("SSH listen address set to %s", args[2]))
 			}
 
+		case "key":
+			if len(args) < 4 {
+				fmt.Println("Usage: set service ssh key <username> <public-key>")
+				return
+			}
+			username := args[2]
+			publicKey := strings.Join(args[3:], " ")
+			if err := security.AddSSHKey(username, publicKey); err != nil {
+				fmt.Printf("Error: %v\n", err)
+				auditLogError(fmt.Sprintf("Failed to add SSH key for %s: %v", username, err))
+			} else {
+				fmt.Printf("SSH public key added for user '%s'\n", username)
+				auditLogInfo(fmt.Sprintf("Added SSH key for user: %s", username))
+			}
+
 		default:
-			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address")
+			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address, key")
 		}
 
 	case "snmp":
@@ -6058,8 +6066,22 @@ func handleServiceDeleteCommands(args []string) {
 				auditLogInfo("SSH listen-address reset to default")
 			}
 
+		case "key":
+			if len(args) < 3 {
+				fmt.Println("Usage: delete service ssh key <username>")
+				return
+			}
+			username := args[2]
+			if err := security.DeleteSSHKey(username); err != nil {
+				fmt.Printf("Error: %v\n", err)
+				auditLogError(fmt.Sprintf("Failed to delete SSH key for %s: %v", username, err))
+			} else {
+				fmt.Printf("SSH keys deleted for user '%s'\n", username)
+				auditLogInfo(fmt.Sprintf("Deleted SSH keys for user: %s", username))
+			}
+
 		default:
-			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address")
+			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address, key")
 		}
 
 	case "snmp":
@@ -6115,7 +6137,6 @@ func handleSecurityShowCommands(args []string) {
 	if len(args) == 0 {
 		fmt.Println()
 		fmt.Println("Security Status")
-		fmt.Println()
 
 		status, _ := security.GetFirewallStatus()
 		fmt.Println("Firewall:")
@@ -6129,15 +6150,6 @@ func handleSecurityShowCommands(args []string) {
 		f2bStatus, _ := security.GetFail2banStatus()
 		fmt.Println("Fail2ban:")
 		for _, line := range strings.Split(f2bStatus, "\n") {
-			if strings.TrimSpace(line) != "" {
-				fmt.Println("  " + line)
-			}
-		}
-		fmt.Println()
-
-		sshConfig, _ := security.GetSSHConfig()
-		fmt.Println("SSH:")
-		for _, line := range strings.Split(sshConfig, "\n") {
 			if strings.TrimSpace(line) != "" {
 				fmt.Println("  " + line)
 			}
@@ -6202,30 +6214,14 @@ func handleSecurityShowCommands(args []string) {
 			fmt.Println(status)
 		}
 
-	case "ssh-keys":
-		keys, err := security.ListSSHKeys()
-		if err != nil {
-			fmt.Printf("Error: %v\n", err)
-		} else {
-			fmt.Println(keys)
-		}
-
-	case "ssh-config":
-		config, err := security.GetSSHConfig()
-		if err != nil {
-			fmt.Printf("Error: %v\n", err)
-		} else {
-			fmt.Println(config)
-		}
-
 	default:
-		fmt.Println("Unknown security show command. Use: firewall, fail2ban, ssh-keys, ssh-config")
+		fmt.Println("Unknown security show command. Use: firewall, fail2ban")
 	}
 }
 
 func handleSecurityDeleteCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: delete security <firewall|ssh-key>")
+		fmt.Println("Usage: delete security firewall rule <name>")
 		return
 	}
 
@@ -6245,157 +6241,95 @@ func handleSecurityDeleteCommands(args []string) {
 			auditLogInfo(fmt.Sprintf("Deleted firewall rule: %s", ruleName))
 		}
 
-	case "ssh-key":
-		if len(args) < 2 {
-			fmt.Println("Usage: delete security ssh-key <username>")
-			return
-		}
-		username := args[1]
-
-		if err := security.DeleteSSHKey(username); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to delete SSH key for %s: %v", username, err))
-		} else {
-			fmt.Printf("SSH keys deleted for user '%s'\n", username)
-			auditLogInfo(fmt.Sprintf("Deleted SSH keys for user: %s", username))
-		}
-
 	default:
-		fmt.Println("Unknown security delete command. Use: firewall rule, ssh-key")
+		fmt.Println("Unknown security delete command. Use: firewall rule")
 	}
 }
 
-func handleSNMPSetCommands(args []string) {
+func handleServiceShowCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: set snmp <enable|disable|community|location|contact|polling-interval>")
+		fmt.Println()
+		fmt.Println("Service Status")
+
+		fmt.Println("SSH Service:")
+		sshCmd := exec.Command("systemctl", "is-active", "ssh-dataplane.service")
+		if sshOutput, err := sshCmd.CombinedOutput(); err == nil && strings.TrimSpace(string(sshOutput)) == "active" {
+			fmt.Println("  Status: active (running in dataplane namespace)")
+		} else {
+			fmt.Println("  Status: inactive")
+		}
+		sshConfig, _ := security.GetSSHConfig()
+		for _, line := range strings.Split(sshConfig, "\n") {
+			if strings.TrimSpace(line) != "" {
+				fmt.Println("  " + line)
+			}
+		}
+		fmt.Println()
+
+		fmt.Println("SNMP Service:")
+		snmpCmd := exec.Command("systemctl", "is-active", "snmpd-dataplane.service")
+		if snmpOutput, err := snmpCmd.CombinedOutput(); err == nil && strings.TrimSpace(string(snmpOutput)) == "active" {
+			fmt.Println("  Status: active (running in dataplane namespace)")
+			snmpConfig, _ := snmp.GetSNMPConfig()
+			for _, line := range strings.Split(snmpConfig, "\n") {
+				if strings.TrimSpace(line) != "" {
+					fmt.Println("  " + line)
+				}
+			}
+		} else {
+			fmt.Println("  Status: inactive (disabled)")
+		}
+		fmt.Println()
 		return
 	}
 
 	switch args[0] {
-	case "enable":
-		if err := snmp.EnableSNMP(); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to enable SNMP: %v", err))
-		} else {
-			fmt.Println("SNMP agent enabled successfully")
-			auditLogInfo("SNMP agent enabled")
-		}
-
-	case "disable":
-		if err := snmp.DisableSNMP(); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to disable SNMP: %v", err))
-		} else {
-			fmt.Println("SNMP agent disabled successfully")
-			auditLogInfo("SNMP agent disabled")
-		}
-
-	case "community":
-		if len(args) < 2 {
-			fmt.Println("Usage: set snmp community <string>")
-			return
-		}
-		community := args[1]
-
-		if err := snmp.SetCommunity(community); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to set SNMP community: %v", err))
-		} else {
-			fmt.Printf("SNMP community set to '%s'\n", community)
-			auditLogInfo(fmt.Sprintf("Set SNMP community: %s", community))
-		}
-
-	case "location":
-		if len(args) < 2 {
-			fmt.Println("Usage: set snmp location <string>")
-			return
-		}
-		location := strings.Join(args[1:], " ")
-
-		if err := snmp.SetLocation(location); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to set SNMP location: %v", err))
-		} else {
-			fmt.Printf("SNMP location set to '%s'\n", location)
-			auditLogInfo(fmt.Sprintf("Set SNMP location: %s", location))
-		}
-
-	case "contact":
-		if len(args) < 2 {
-			fmt.Println("Usage: set snmp contact <email>")
-			return
-		}
-		contact := args[1]
-
-		if err := snmp.SetContact(contact); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to set SNMP contact: %v", err))
-		} else {
-			fmt.Printf("SNMP contact set to '%s'\n", contact)
-			auditLogInfo(fmt.Sprintf("Set SNMP contact: %s", contact))
-		}
-
-	case "polling-interval":
-		if len(args) < 2 {
-			fmt.Println("Usage: set snmp polling-interval <seconds>")
-			return
-		}
-		interval, err := strconv.Atoi(args[1])
-		if err != nil {
-			fmt.Printf("Error: Invalid number: %v\n", err)
-			return
-		}
-
-		if err := snmp.SetPollingInterval(interval); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to set polling interval: %v", err))
-		} else {
-			fmt.Printf("SNMP polling interval set to %d seconds\n", interval)
-			auditLogInfo(fmt.Sprintf("Set SNMP polling interval: %d", interval))
-		}
-
-	default:
-		fmt.Println("Unknown SNMP command. Use: enable, disable, community, location, contact, polling-interval")
-	}
-}
-
-func handleSNMPShowCommands(args []string) {
-	if len(args) == 0 {
-		status, err := snmp.GetSNMPStatus()
-		if err != nil {
-			fmt.Printf("Error: %v\n", err)
-		} else {
-			fmt.Println(status)
-		}
-		return
-	}
-
-	switch args[0] {
-	case "status":
-		status, err := snmp.GetSNMPStatus()
-		if err != nil {
-			fmt.Printf("Error: %v\n", err)
-		} else {
-			fmt.Println(status)
-		}
-
-	case "config":
-		config, err := snmp.GetSNMPConfig()
+	case "ssh":
+		config, err := security.GetSSHConfig()
 		if err != nil {
 			fmt.Printf("Error: %v\n", err)
 		} else {
 			fmt.Println(config)
 		}
 
-	case "statistics":
-		stats, err := snmp.GetStatistics()
-		if err != nil {
-			fmt.Printf("Error: %v\n", err)
+	case "snmp":
+		if len(args) >= 2 {
+			switch args[1] {
+			case "status":
+				status, err := snmp.GetSNMPStatus()
+				if err != nil {
+					fmt.Printf("Error: %v\n", err)
+				} else {
+					fmt.Println(status)
+				}
+			case "config":
+				config, err := snmp.GetSNMPConfig()
+				if err != nil {
+					fmt.Printf("Error: %v\n", err)
+				} else {
+					fmt.Println(config)
+				}
+			case "statistics":
+				stats, err := snmp.GetStatistics()
+				if err != nil {
+					fmt.Printf("Error: %v\n", err)
+				} else {
+					fmt.Println(stats)
+				}
+			default:
+				status, _ := snmp.GetSNMPStatus()
+				fmt.Println(status)
+			}
 		} else {
-			fmt.Println(stats)
+			status, err := snmp.GetSNMPStatus()
+			if err != nil {
+				fmt.Printf("Error: %v\n", err)
+			} else {
+				fmt.Println(status)
+			}
 		}
 
 	default:
-		fmt.Println("Unknown SNMP show command. Use: status, config, statistics")
+		fmt.Println("Unknown service. Use: ssh, snmp")
 	}
 }
