@@ -4439,7 +4439,26 @@ func showTracerouteHelp() {
 }
 
 func executeStartShell() {
-	fmt.Print("Root password: ")
+	currentUser, _ := user.Current()
+	isRoot := currentUser != nil && currentUser.Uid == "0"
+
+	if isRoot {
+		fmt.Println("% Entering UNIX shell")
+		fmt.Println()
+
+		shellCmd := exec.Command("/bin/bash", "--login")
+		shellCmd.Dir = "/root"
+		shellCmd.Stdin = os.Stdin
+		shellCmd.Stdout = os.Stdout
+		shellCmd.Stderr = os.Stderr
+		shellCmd.Env = append(os.Environ(), "HOME=/root")
+		shellCmd.Run()
+
+		fmt.Println()
+		return
+	}
+
+	fmt.Print("Password: ")
 
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -4483,19 +4502,18 @@ func executeStartShell() {
 	fmt.Println()
 
 	if len(password) == 0 {
-		fmt.Println("Authentication failed")
+		fmt.Println("% Password required")
 		return
 	}
 
 	verifyCmd := exec.Command("su", "-c", "exit", "root")
 	verifyCmd.Stdin = strings.NewReader(string(password) + "\n")
 	if err := verifyCmd.Run(); err != nil {
-		fmt.Println("Authentication failed")
+		fmt.Println("% Authentication failure")
 		return
 	}
 
-	fmt.Println("Starting shell session...")
-	fmt.Println("Type 'exit' to return to FloofOS CLI")
+	fmt.Println("% Entering UNIX shell")
 	fmt.Println()
 
 	shellCmd := exec.Command("su", "-", "root")
@@ -4510,10 +4528,25 @@ func executeStartShell() {
 		pty.Setsize(ptmx, ws)
 	}
 
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		ptmx.Write([]byte(string(password) + "\n"))
-	}()
+	buf := make([]byte, 256)
+	passwordSent := false
+	promptBuffer := ""
+
+	for !passwordSent {
+		n, err := ptmx.Read(buf)
+		if err != nil {
+			fmt.Printf("Error: %v\n", err)
+			return
+		}
+		promptBuffer += string(buf[:n])
+		if strings.Contains(strings.ToLower(promptBuffer), "password") {
+			time.Sleep(50 * time.Millisecond)
+			ptmx.Write([]byte(string(password) + "\n"))
+			passwordSent = true
+		}
+	}
+
+	time.Sleep(100 * time.Millisecond)
 
 	oldTermState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -4522,15 +4555,20 @@ func executeStartShell() {
 	}
 	defer term.Restore(int(os.Stdin.Fd()), oldTermState)
 
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		io.Copy(os.Stdout, ptmx)
+	}()
+
 	go func() {
 		io.Copy(ptmx, os.Stdin)
 	}()
 
-	io.Copy(os.Stdout, ptmx)
-
+	<-done
 	shellCmd.Wait()
 	fmt.Println()
-	fmt.Println("Returned to FloofOS CLI")
 }
 
 func executePing(args []string) {
