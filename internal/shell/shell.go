@@ -17,8 +17,10 @@ import (
 	"os/user"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/chzyer/readline"
+	"github.com/creack/pty"
 	"github.com/floof-os/floofos-cli/internal/bird"
 	"github.com/floof-os/floofos-cli/internal/vpp"
 	"golang.org/x/term"
@@ -361,7 +363,7 @@ func handleBuiltinCommand(line string) bool {
 		}
 		return false
 
-	case "exit", "quit", "end":
+	case "exit", "quit", "end", "q":
 		if IsConfigurationMode() {
 			SetMode(OperationalMode)
 			fmt.Println("Exiting configuration mode...")
@@ -440,23 +442,64 @@ func startSystemShell() {
 		shell = "/bin/bash"
 	}
 
-	cmd := exec.Command(shell)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Run()
+	cmd := exec.Command(shell, "-l")
+	ptmx, err := pty.Start(cmd)
+	if err != nil {
+		fmt.Printf("Error starting shell: %v\n", err)
+		return
+	}
+	defer ptmx.Close()
+
+	if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
+		pty.Setsize(ptmx, ws)
+	}
+
+	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+	defer term.Restore(int(os.Stdin.Fd()), oldState)
+
+	go func() {
+		io.Copy(ptmx, os.Stdin)
+	}()
+	io.Copy(os.Stdout, ptmx)
+
+	cmd.Wait()
 }
 
 func startSystemShellAsRoot(password string) {
 	cmd := exec.Command("su", "-", "root")
-	cmd.Stdin = strings.NewReader(password + "\n")
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	err := cmd.Run()
+	ptmx, err := pty.Start(cmd)
 	if err != nil {
-		fmt.Printf("Shell exited: %v\n", err)
+		fmt.Printf("Error starting shell: %v\n", err)
+		return
 	}
+	defer ptmx.Close()
+
+	if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
+		pty.Setsize(ptmx, ws)
+	}
+
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		ptmx.Write([]byte(password + "\n"))
+	}()
+
+	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+	defer term.Restore(int(os.Stdin.Fd()), oldState)
+
+	go func() {
+		io.Copy(ptmx, os.Stdin)
+	}()
+	io.Copy(os.Stdout, ptmx)
+
+	cmd.Wait()
 }
 
 func showHelp() {

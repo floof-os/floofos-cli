@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -199,9 +200,8 @@ func setPasswordAuth(enable bool) error {
 		return fmt.Errorf("failed to write sshd_config: %w", err)
 	}
 
-	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to restart SSH: %w\nOutput: %s", err, output)
+	if err := restartSSHService(); err != nil {
+		return err
 	}
 
 	return nil
@@ -317,9 +317,44 @@ func SetSSHPort(port int) error {
 		fmt.Printf("Warning: failed to update fail2ban SSH port: %v\n", err)
 	}
 
-	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to restart SSH: %w\nOutput: %s", err, output)
+	if err := restartSSHService(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func restartSSHService() error {
+	resetCmd := exec.Command("systemctl", "reset-failed", "ssh-dataplane.service")
+	resetCmd.Stdout = nil
+	resetCmd.Stderr = nil
+	resetCmd.Run()
+
+	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service", "--no-block", "--quiet")
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	devNull, _ := os.Open(os.DevNull)
+	if devNull != nil {
+		cmd.Stdout = devNull
+		cmd.Stderr = devNull
+		defer devNull.Close()
+	}
+	cmd.Run()
+
+	for i := 0; i < 10; i++ {
+		time.Sleep(500 * time.Millisecond)
+		checkCmd := exec.Command("systemctl", "is-active", "--quiet", "ssh-dataplane.service")
+		err := checkCmd.Run()
+		if err == nil {
+			return nil
+		}
+
+		failCheckCmd := exec.Command("systemctl", "is-failed", "--quiet", "ssh-dataplane.service")
+		if failCheckCmd.Run() == nil {
+			statusCmd := exec.Command("journalctl", "-u", "ssh-dataplane.service", "-n", "10", "--no-pager")
+			statusOutput, _ := statusCmd.CombinedOutput()
+			return fmt.Errorf("failed to restart SSH: service failed\nLog: %s", string(statusOutput))
+		}
 	}
 
 	return nil
@@ -365,9 +400,8 @@ func SetRootLogin(enable bool) error {
 		return fmt.Errorf("failed to write sshd_config: %w", err)
 	}
 
-	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to restart SSH: %w\nOutput: %s", err, output)
+	if err := restartSSHService(); err != nil {
+		return err
 	}
 
 	return nil
@@ -493,9 +527,8 @@ func SetListenAddress(address string) error {
 		return fmt.Errorf("failed to write sshd_config: %w", err)
 	}
 
-	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to restart SSH: %w\nOutput: %s", err, output)
+	if err := restartSSHService(); err != nil {
+		return err
 	}
 
 	return nil
@@ -544,7 +577,6 @@ func ResetSSHListenAddress() error {
 	config := string(data)
 	lines := strings.Split(config, "\n")
 
-	// Remove all ListenAddress lines
 	var newLines []string
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -553,7 +585,6 @@ func ResetSSHListenAddress() error {
 		}
 	}
 
-	// Add default ListenAddress entries after Port line
 	insertLines := []string{
 		"ListenAddress 0.0.0.0",
 		"ListenAddress ::",
@@ -571,9 +602,8 @@ func ResetSSHListenAddress() error {
 		return fmt.Errorf("failed to write sshd_config: %w", err)
 	}
 
-	cmd := exec.Command("systemctl", "restart", "ssh-dataplane.service")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to restart SSH: %w\nOutput: %s", err, output)
+	if err := restartSSHService(); err != nil {
+		return err
 	}
 
 	return nil

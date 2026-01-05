@@ -917,7 +917,7 @@ func processCommandInstantHelp(input string) bool {
 
 	cmd := strings.ToLower(args[0])
 
-	if cmd == "exit" || cmd == "end" || cmd == "quit" {
+	if cmd == "exit" || cmd == "end" || cmd == "quit" || cmd == "q" {
 		if currentMode == ConfigurationMode {
 			currentMode = OperationalMode
 			fmt.Println("Exiting configuration mode")
@@ -1137,7 +1137,7 @@ func processCommand(line string, liner *liner.State) bool {
 		}
 		return false
 
-	case "exit", "end", "quit":
+	case "exit", "end", "quit", "q":
 		if currentMode == ConfigurationMode {
 			if hasUnsavedChanges {
 				fmt.Print("You have unsaved configuration. Commit before exit? (Y/N/Cancel): ")
@@ -4506,8 +4506,12 @@ func executeStartShell() {
 	}
 	defer ptmx.Close()
 
+	if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
+		pty.Setsize(ptmx, ws)
+	}
+
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 		ptmx.Write([]byte(string(password) + "\n"))
 	}()
 
@@ -4521,6 +4525,7 @@ func executeStartShell() {
 	go func() {
 		io.Copy(ptmx, os.Stdin)
 	}()
+
 	io.Copy(os.Stdout, ptmx)
 
 	shellCmd.Wait()
