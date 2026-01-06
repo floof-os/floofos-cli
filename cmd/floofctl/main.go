@@ -2911,48 +2911,6 @@ func createSimpleUserWithKey(username, password, sshKey string) {
 	}
 }
 
-func handleSystemLoginCommand(args []string) {
-
-	if len(args) < 5 {
-		fmt.Println("Usage: set system login user <username> authentication plain-text-password <password> class <admin|operator|viewer>")
-		return
-	}
-
-	username := args[0]
-
-	if args[1] != "authentication" || args[2] != "plain-text-password" {
-		fmt.Println("Usage: set system login user <username> authentication plain-text-password <password> class <admin|operator|viewer>")
-		return
-	}
-
-	password := args[3]
-
-	if args[4] != "class" || len(args) < 6 {
-		fmt.Println("Usage: set system login user <username> authentication plain-text-password <password> class <admin|operator|viewer>")
-		return
-	}
-
-	className := args[5]
-
-	if username == "" {
-		fmt.Println("Error: Invalid username (cannot be empty)")
-		return
-	}
-
-	if len(password) < 4 {
-		fmt.Println("Error: Password must be at least 4 characters")
-		return
-	}
-
-	privilege, err := stringToPrivilege(className)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	createSystemUser(username, password, privilege)
-}
-
 func createSystemUser(username, password string, privilege UserPrivilege) {
 	if username == "root" {
 		fmt.Println("Updating root password...")
@@ -4440,83 +4398,6 @@ func showTracerouteHelp() {
 }
 
 func executeStartShell() {
-	realUser := os.Getenv("SUDO_USER")
-	if realUser == "" {
-		realUser = os.Getenv("USER")
-	}
-	isRealRoot := realUser == "" || realUser == "root"
-
-	if isRealRoot {
-		fmt.Println("% Entering UNIX shell")
-		fmt.Println()
-
-		shellCmd := exec.Command("/bin/bash", "--login")
-		shellCmd.Dir = "/root"
-		shellCmd.Stdin = os.Stdin
-		shellCmd.Stdout = os.Stdout
-		shellCmd.Stderr = os.Stderr
-		shellCmd.Env = append(os.Environ(), "HOME=/root", "FLOOFOS_CLI_SESSION=1", "FLOOFCTL_SHELL=1")
-		shellCmd.Run()
-
-		fmt.Println()
-		return
-	}
-
-	fmt.Print("root password: ")
-
-	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
-	if err != nil {
-		fmt.Println("\nError reading password")
-		return
-	}
-
-	var password []byte
-	for {
-		var buf [1]byte
-		_, err := os.Stdin.Read(buf[:])
-		if err != nil {
-			term.Restore(int(os.Stdin.Fd()), oldState)
-			fmt.Println("\nError reading password")
-			return
-		}
-
-		if buf[0] == '\r' || buf[0] == '\n' {
-			break
-		}
-
-		if buf[0] == 127 || buf[0] == 8 {
-			if len(password) > 0 {
-				password = password[:len(password)-1]
-				fmt.Print("\b \b")
-			}
-			continue
-		}
-
-		if buf[0] == 3 {
-			term.Restore(int(os.Stdin.Fd()), oldState)
-			fmt.Println("\nCancelled")
-			return
-		}
-
-		password = append(password, buf[0])
-		fmt.Print("*")
-	}
-
-	term.Restore(int(os.Stdin.Fd()), oldState)
-	fmt.Println()
-
-	if len(password) == 0 {
-		fmt.Println("% Password required")
-		return
-	}
-
-	verifyCmd := exec.Command("su", "-c", "true", "root")
-	verifyCmd.Stdin = strings.NewReader(string(password) + "\n")
-	if err := verifyCmd.Run(); err != nil {
-		fmt.Println("% Authentication failure")
-		return
-	}
-
 	fmt.Println("% Entering UNIX shell")
 	fmt.Println()
 
@@ -4717,19 +4598,6 @@ func privilegeToString(priv UserPrivilege) string {
 		return "viewer"
 	default:
 		return "unknown"
-	}
-}
-
-func stringToPrivilege(s string) (UserPrivilege, error) {
-	switch strings.ToLower(s) {
-	case "admin":
-		return PrivilegeAdmin, nil
-	case "operator":
-		return PrivilegeOperator, nil
-	case "viewer":
-		return PrivilegeViewer, nil
-	default:
-		return 0, fmt.Errorf("invalid privilege class: %s (must be admin, operator, or viewer)", s)
 	}
 }
 
