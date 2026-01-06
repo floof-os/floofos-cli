@@ -779,16 +779,18 @@ func main() {
 		}
 	}()
 
-	fmt.Println("   ______          ___ ____  ____")
-	fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
-	fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
-	fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
-	fmt.Println()
-	fmt.Println("Network Operating System")
-	fmt.Println("Copyright (c) 2025 | https://floofos.io")
-	fmt.Println()
-	fmt.Println("Type ? for help")
-	fmt.Println()
+	if os.Getenv("FLOOFOS_CLI_SESSION") != "1" {
+		fmt.Println("   ______          ___ ____  ____")
+		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
+		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
+		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
+		fmt.Println()
+		fmt.Println("Network Operating System")
+		fmt.Println("Copyright (c) 2026 | https://floofos.io")
+		fmt.Println()
+		fmt.Println("Type '?' for available commands")
+		fmt.Println()
+	}
 
 	if err := system.RunFirstBootSetup(); err != nil {
 		fmt.Printf("Warning: First boot setup error: %v\n", err)
@@ -4439,10 +4441,13 @@ func showTracerouteHelp() {
 }
 
 func executeStartShell() {
-	currentUser, _ := user.Current()
-	isRoot := currentUser != nil && currentUser.Uid == "0"
+	realUser := os.Getenv("SUDO_USER")
+	if realUser == "" {
+		realUser = os.Getenv("USER")
+	}
+	isRealRoot := realUser == "" || realUser == "root"
 
-	if isRoot {
+	if isRealRoot {
 		fmt.Println("% Entering UNIX shell")
 		fmt.Println()
 
@@ -4451,14 +4456,14 @@ func executeStartShell() {
 		shellCmd.Stdin = os.Stdin
 		shellCmd.Stdout = os.Stdout
 		shellCmd.Stderr = os.Stderr
-		shellCmd.Env = append(os.Environ(), "HOME=/root")
+		shellCmd.Env = append(os.Environ(), "HOME=/root", "FLOOFOS_CLI_SESSION=1")
 		shellCmd.Run()
 
 		fmt.Println()
 		return
 	}
 
-	fmt.Print("Password: ")
+	fmt.Print("root password: ")
 
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
@@ -4506,7 +4511,7 @@ func executeStartShell() {
 		return
 	}
 
-	verifyCmd := exec.Command("su", "-c", "exit", "root")
+	verifyCmd := exec.Command("su", "-c", "true", "root")
 	verifyCmd.Stdin = strings.NewReader(string(password) + "\n")
 	if err := verifyCmd.Run(); err != nil {
 		fmt.Println("% Authentication failure")
@@ -4517,12 +4522,16 @@ func executeStartShell() {
 	fmt.Println()
 
 	shellCmd := exec.Command("su", "-", "root")
+	shellCmd.Env = append(os.Environ(), "FLOOFOS_CLI_SESSION=1")
 	ptmx, err := pty.Start(shellCmd)
 	if err != nil {
 		fmt.Printf("Error starting shell: %v\n", err)
 		return
 	}
-	defer ptmx.Close()
+	defer func() {
+		ptmx.Close()
+		shellCmd.Wait()
+	}()
 
 	if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
 		pty.Setsize(ptmx, ws)
@@ -4535,7 +4544,6 @@ func executeStartShell() {
 	for !passwordSent {
 		n, err := ptmx.Read(buf)
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
 			return
 		}
 		promptBuffer += string(buf[:n])
@@ -4550,24 +4558,48 @@ func executeStartShell() {
 
 	oldTermState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
-		fmt.Printf("Error: %v\n", err)
 		return
 	}
-	defer term.Restore(int(os.Stdin.Fd()), oldTermState)
 
 	done := make(chan struct{})
+	exitShell := make(chan struct{})
 
 	go func() {
 		defer close(done)
-		io.Copy(os.Stdout, ptmx)
+		buf := make([]byte, 1024)
+		for {
+			select {
+			case <-exitShell:
+				return
+			default:
+				n, err := ptmx.Read(buf)
+				if err != nil {
+					return
+				}
+				os.Stdout.Write(buf[:n])
+			}
+		}
 	}()
 
 	go func() {
-		io.Copy(ptmx, os.Stdin)
+		buf := make([]byte, 256)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if err != nil {
+				close(exitShell)
+				return
+			}
+			_, err = ptmx.Write(buf[:n])
+			if err != nil {
+				close(exitShell)
+				return
+			}
+		}
 	}()
 
 	<-done
-	shellCmd.Wait()
+
+	term.Restore(int(os.Stdin.Fd()), oldTermState)
 	fmt.Println()
 }
 
