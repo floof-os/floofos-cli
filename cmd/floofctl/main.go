@@ -2953,9 +2953,8 @@ func createSystemUser(username, password string, privilege UserPrivilege) {
 	bashrcContent := `
 # FloofCTL Auto-launch
 if [[ -t 0 && -z "$FLOOFCTL_SHELL" ]]; then
-    if [ -x /usr/local/bin/cli ]; then
-        exec /usr/local/bin/cli
-    fi
+    export FLOOFCTL_SHELL=1
+    exec /usr/local/bin/cli
 fi
 `
 	homeDir := fmt.Sprintf("/home/%s", username)
@@ -2992,8 +2991,8 @@ fi
 		exec.Command("chown", fmt.Sprintf("%s:%s", username, username), bashrcPath).Run()
 	}
 
-	sudoersContent := fmt.Sprintf("# FloofOS CLI sudo permissions for %s\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli *\n", username)
+	sudoersContent := fmt.Sprintf("# FloofOS CLI sudoers for %s\n", username)
+	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD:SETENV: /usr/local/bin/cli\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/bin/vppctl *\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/sbin/birdc *\n", username)
