@@ -4456,7 +4456,7 @@ func executeStartShell() {
 		shellCmd.Stdin = os.Stdin
 		shellCmd.Stdout = os.Stdout
 		shellCmd.Stderr = os.Stderr
-		shellCmd.Env = append(os.Environ(), "HOME=/root", "FLOOFOS_CLI_SESSION=1")
+		shellCmd.Env = append(os.Environ(), "HOME=/root", "FLOOFOS_CLI_SESSION=1", "FLOOFCTL_SHELL=1")
 		shellCmd.Run()
 
 		fmt.Println()
@@ -4522,7 +4522,7 @@ func executeStartShell() {
 	fmt.Println()
 
 	shellCmd := exec.Command("su", "-", "root")
-	shellCmd.Env = append(os.Environ(), "FLOOFOS_CLI_SESSION=1")
+	shellCmd.Env = append(os.Environ(), "FLOOFOS_CLI_SESSION=1", "FLOOFCTL_SHELL=1")
 	ptmx, err := pty.Start(shellCmd)
 	if err != nil {
 		fmt.Printf("Error starting shell: %v\n", err)
