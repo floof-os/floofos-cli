@@ -25,7 +25,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
 	"github.com/floof-os/floofos-cli/internal/readline"
 	"github.com/floof-os/floofos-cli/internal/security"
 	"github.com/floof-os/floofos-cli/internal/snmp"
@@ -4521,85 +4520,14 @@ func executeStartShell() {
 	fmt.Println("% Entering UNIX shell")
 	fmt.Println()
 
-	shellCmd := exec.Command("su", "-", "root")
-	shellCmd.Env = append(os.Environ(), "FLOOFOS_CLI_SESSION=1", "FLOOFCTL_SHELL=1")
-	ptmx, err := pty.Start(shellCmd)
-	if err != nil {
-		fmt.Printf("Error starting shell: %v\n", err)
-		return
-	}
-	defer func() {
-		ptmx.Close()
-		shellCmd.Wait()
-	}()
+	shellCmd := exec.Command("/bin/bash", "--login")
+	shellCmd.Dir = "/root"
+	shellCmd.Stdin = os.Stdin
+	shellCmd.Stdout = os.Stdout
+	shellCmd.Stderr = os.Stderr
+	shellCmd.Env = append(os.Environ(), "HOME=/root", "FLOOFOS_CLI_SESSION=1", "FLOOFCTL_SHELL=1")
+	shellCmd.Run()
 
-	if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
-		pty.Setsize(ptmx, ws)
-	}
-
-	buf := make([]byte, 256)
-	passwordSent := false
-	promptBuffer := ""
-
-	for !passwordSent {
-		n, err := ptmx.Read(buf)
-		if err != nil {
-			return
-		}
-		promptBuffer += string(buf[:n])
-		if strings.Contains(strings.ToLower(promptBuffer), "password") {
-			time.Sleep(50 * time.Millisecond)
-			ptmx.Write([]byte(string(password) + "\n"))
-			passwordSent = true
-		}
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	oldTermState, err := term.MakeRaw(int(os.Stdin.Fd()))
-	if err != nil {
-		return
-	}
-
-	done := make(chan struct{})
-	exitShell := make(chan struct{})
-
-	go func() {
-		defer close(done)
-		buf := make([]byte, 1024)
-		for {
-			select {
-			case <-exitShell:
-				return
-			default:
-				n, err := ptmx.Read(buf)
-				if err != nil {
-					return
-				}
-				os.Stdout.Write(buf[:n])
-			}
-		}
-	}()
-
-	go func() {
-		buf := make([]byte, 256)
-		for {
-			n, err := os.Stdin.Read(buf)
-			if err != nil {
-				close(exitShell)
-				return
-			}
-			_, err = ptmx.Write(buf[:n])
-			if err != nil {
-				close(exitShell)
-				return
-			}
-		}
-	}()
-
-	<-done
-
-	term.Restore(int(os.Stdin.Fd()), oldTermState)
 	fmt.Println()
 }
 
