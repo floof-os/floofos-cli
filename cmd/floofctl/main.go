@@ -2994,7 +2994,7 @@ fi
 	}
 
 	sudoersContent := fmt.Sprintf("# FloofOS CLI sudoers for %s\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD:SETENV: /usr/local/bin/cli\n", username)
+	sudoersContent += "Defaults env_keep += \"FLOOFOS_CLI_SESSION\"\n"
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli *\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/bin/vppctl *\n", username)
