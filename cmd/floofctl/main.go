@@ -788,7 +788,10 @@ func main() {
 		fmt.Println("Copyright (c) 2026 | https://floofos.io")
 		fmt.Println()
 
-		loginUser := os.Getenv("SUDO_USER")
+		loginUser := os.Getenv("FLOOFOS_LOGIN_USER")
+		if loginUser == "" {
+			loginUser = os.Getenv("SUDO_USER")
+		}
 		if loginUser == "" {
 			loginUser = os.Getenv("USER")
 		}
