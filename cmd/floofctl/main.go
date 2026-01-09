@@ -756,6 +756,24 @@ func redactPassword(command string) string {
 }
 
 func main() {
+	cliSession := "0"
+	loginUser := ""
+	sshClient := ""
+
+	args := []string{}
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "--cli-session=") {
+			cliSession = strings.TrimPrefix(arg, "--cli-session=")
+		} else if strings.HasPrefix(arg, "--login-user=") {
+			loginUser = strings.TrimPrefix(arg, "--login-user=")
+		} else if strings.HasPrefix(arg, "--ssh-client=") {
+			sshClient = strings.TrimPrefix(arg, "--ssh-client=")
+		} else {
+			args = append(args, arg)
+		}
+	}
+	os.Args = append([]string{os.Args[0]}, args...)
+
 	if err := initAuditLog(); err != nil {
 		fmt.Printf("Warning: Could not initialize audit log: %v\n", err)
 	}
@@ -778,7 +796,7 @@ func main() {
 		}
 	}()
 
-	if os.Getenv("FLOOFOS_CLI_SESSION") != "1" {
+	if cliSession != "1" {
 		fmt.Println("   ______          ___ ____  ____")
 		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
 		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
@@ -788,10 +806,6 @@ func main() {
 		fmt.Println("Copyright (c) 2026 | https://floofos.io")
 		fmt.Println()
 
-		loginUser := os.Getenv("FLOOFOS_LOGIN_USER")
-		if loginUser == "" {
-			loginUser = os.Getenv("SUDO_USER")
-		}
 		if loginUser == "" {
 			loginUser = os.Getenv("USER")
 		}
@@ -800,12 +814,8 @@ func main() {
 		}
 
 		var loginMethod string
-		sshConnection := os.Getenv("SSH_CONNECTION")
-		if sshConnection == "" {
-			sshConnection = os.Getenv("SSH_CLIENT")
-		}
-		if sshConnection != "" {
-			parts := strings.Split(sshConnection, " ")
+		if sshClient != "" {
+			parts := strings.Split(sshClient, " ")
 			if len(parts) >= 1 {
 				loginMethod = fmt.Sprintf("SSH from %s", parts[0])
 			} else {
@@ -3038,9 +3048,8 @@ fi
 	}
 
 	sudoersContent := fmt.Sprintf("# FloofOS CLI sudoers for %s\n", username)
-	sudoersContent += "Defaults env_keep += \"FLOOFOS_CLI_SESSION FLOOFCTL_SHELL\"\n"
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD:SETENV: /sbin/ip netns exec dataplane /usr/bin/floof-cli *\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD:SETENV: /sbin/ip netns exec dataplane /usr/bin/floof-cli\n", username)
+	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli *\n", username)
+	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/bin/vppctl *\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/sbin/birdc *\n", username)
 	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /etc/vppcfg/.venv/bin/vppcfg *\n", username)
