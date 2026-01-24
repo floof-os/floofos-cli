@@ -176,11 +176,11 @@ func RunInstall() error {
 	promptInstallInput("Would you like to use all the free space on the drive? [Y/n]: ", "y")
 
 	fmt.Println()
-	consoleInput := promptInstallInput("What console should be used by default? (K: KVM, S: Serial) [K]: ", "K")
+	consoleInput := promptInstallInput("What console should be used by default? (K: KVM, S: Serial) [S]: ", "S")
 	consoleInput = strings.ToUpper(consoleInput)
-	consoleType := "kvm"
-	if consoleInput == "S" {
-		consoleType = "serial"
+	consoleType := "serial"
+	if consoleInput == "K" {
+		consoleType = "kvm"
 	}
 
 	currentHostname, _ := os.Hostname()

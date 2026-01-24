@@ -333,7 +333,6 @@ var completionTree = map[string][]string{
 	"show security": {
 		"firewall",
 		"fail2ban",
-		"rate-limit",
 	},
 	"show security firewall": {
 		"status",
@@ -1766,7 +1765,6 @@ func showHelp(line string) {
 			fmt.Println("                Firewall configuration and status")
 			fmt.Println("  fail2ban [ status | banned ]")
 			fmt.Println("                Intrusion prevention status")
-			fmt.Println("  rate-limit    Connection rate limiting")
 			return
 		}
 
@@ -2279,14 +2277,19 @@ func handleSystemCommands(line string, l *liner.State) {
 		ntpServer := args[4]
 
 		chronyConf := "/etc/chrony/chrony.conf"
+		chronyDir := "/etc/chrony"
 
-		data, err := os.ReadFile(chronyConf)
-		if err != nil {
-			fmt.Printf("Error reading chrony config: %v\n", err)
-			return
+		if _, err := os.Stat(chronyDir); os.IsNotExist(err) {
+			os.MkdirAll(chronyDir, 0755)
 		}
 
-		content := string(data)
+		var content string
+		data, err := os.ReadFile(chronyConf)
+		if err != nil {
+			content = "# FloofOS Chrony Configuration\ndriftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\n"
+		} else {
+			content = string(data)
+		}
 
 		if strings.Contains(content, "server "+ntpServer) {
 			fmt.Printf("NTP server %s already configured\n", ntpServer)
@@ -2330,16 +2333,34 @@ func handleSystemCommands(line string, l *liner.State) {
 		cmd = exec.Command("sudo", "timedatectl", "set-time", datetime)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			fmt.Printf("Error setting time: %v\n", err)
-			if len(output) > 0 {
-				fmt.Print(string(output))
+			dateCmd := exec.Command("sudo", "date", "-s", datetime)
+			if dateErr := dateCmd.Run(); dateErr != nil {
+				fmt.Printf("Error setting time: %v\n", err)
+				if len(output) > 0 {
+					fmt.Print(string(output))
+				}
+				fmt.Println("\nFormat: YYYY-MM-DD HH:MM:SS (e.g., 2025-11-15 14:30:00)")
+			} else {
+				fmt.Println("System clock set successfully")
+				hasUnsavedChanges = true
+				auditLogConfig(fmt.Sprintf("Set system clock to %s", datetime))
 			}
-			fmt.Println("\nFormat: YYYY-MM-DD HH:MM:SS (e.g., 2025-11-15 14:30:00)")
 		} else {
 			fmt.Println("System clock set successfully")
 			fmt.Println("Note: NTP sync disabled (use 'set system ntp server' to re-enable)")
 			hasUnsavedChanges = true
 			auditLogConfig(fmt.Sprintf("Set system clock to %s", datetime))
+		}
+		return
+	}
+
+	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
+		if args[3] == "enable" {
+			setLogSystemEnable()
+		} else if args[3] == "disable" {
+			setLogSystemDisable()
+		} else {
+			fmt.Println("Usage: set system logging <enable|disable>")
 		}
 		return
 	}
@@ -2420,14 +2441,19 @@ func handleSystemCommandsInstantHelp(line string) {
 		ntpServer := args[4]
 
 		chronyConf := "/etc/chrony/chrony.conf"
+		chronyDir := "/etc/chrony"
 
-		data, err := os.ReadFile(chronyConf)
-		if err != nil {
-			fmt.Printf("Error reading chrony config: %v\n", err)
-			return
+		if _, err := os.Stat(chronyDir); os.IsNotExist(err) {
+			os.MkdirAll(chronyDir, 0755)
 		}
 
-		content := string(data)
+		var content string
+		data, err := os.ReadFile(chronyConf)
+		if err != nil {
+			content = "# FloofOS Chrony Configuration\ndriftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\n"
+		} else {
+			content = string(data)
+		}
 
 		if strings.Contains(content, "server "+ntpServer) {
 			fmt.Printf("NTP server %s already configured\n", ntpServer)
@@ -2471,16 +2497,34 @@ func handleSystemCommandsInstantHelp(line string) {
 		cmd = exec.Command("sudo", "timedatectl", "set-time", datetime)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			fmt.Printf("Error setting time: %v\n", err)
-			if len(output) > 0 {
-				fmt.Print(string(output))
+			dateCmd := exec.Command("sudo", "date", "-s", datetime)
+			if dateErr := dateCmd.Run(); dateErr != nil {
+				fmt.Printf("Error setting time: %v\n", err)
+				if len(output) > 0 {
+					fmt.Print(string(output))
+				}
+				fmt.Println("\nFormat: YYYY-MM-DD HH:MM:SS (e.g., 2025-11-15 14:30:00)")
+			} else {
+				fmt.Println("System clock set successfully")
+				hasUnsavedChanges = true
+				auditLogConfig(fmt.Sprintf("Set system clock to %s", datetime))
 			}
-			fmt.Println("\nFormat: YYYY-MM-DD HH:MM:SS (e.g., 2025-11-15 14:30:00)")
 		} else {
 			fmt.Println("System clock set successfully")
 			fmt.Println("Note: NTP sync disabled (use 'set system ntp server' to re-enable)")
 			hasUnsavedChanges = true
 			auditLogConfig(fmt.Sprintf("Set system clock to %s", datetime))
+		}
+		return
+	}
+
+	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
+		if args[3] == "enable" {
+			setLogSystemEnable()
+		} else if args[3] == "disable" {
+			setLogSystemDisable()
+		} else {
+			fmt.Println("Usage: set system logging <enable|disable>")
 		}
 		return
 	}
@@ -3186,6 +3230,7 @@ func showSystemLog(args []string) {
 	lines := 50
 	filter := ""
 	filterType := ""
+	readAll := false
 
 	if len(args) > 0 {
 		switch args[0] {
@@ -3210,10 +3255,16 @@ func showSystemLog(args []string) {
 		case "today":
 			filter = time.Now().Format("2006-01-02")
 			filterType = "date"
+			readAll = true
 		}
 	}
 
-	cmd := exec.Command("tail", "-n", strconv.Itoa(lines), auditLog)
+	var cmd *exec.Cmd
+	if readAll {
+		cmd = exec.Command("cat", auditLog)
+	} else {
+		cmd = exec.Command("tail", "-n", strconv.Itoa(lines), auditLog)
+	}
 	output, err := cmd.Output()
 	if err != nil {
 		fmt.Printf("Error reading audit log: %v\n", err)
