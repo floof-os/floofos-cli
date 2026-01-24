@@ -824,10 +824,10 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "who | wc -l")
+		activeSessionsCmd := exec.Command("bash", "-c", "who | awk '{print $2}' | sort -u | wc -l")
 		sessionsOutput, _ := activeSessionsCmd.Output()
 		activeSessions := strings.TrimSpace(string(sessionsOutput))
-		if activeSessions == "" {
+		if activeSessions == "" || activeSessions == "0" {
 			activeSessions = "1"
 		}
 
