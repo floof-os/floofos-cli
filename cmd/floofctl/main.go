@@ -73,11 +73,15 @@ type InterfaceStats struct {
 }
 
 const (
-	usersFile   = "/etc/floofctl/users.json"
-	configDir   = "/etc/floofctl"
-	auditLog    = "/var/log/floofctl/audit.log"
-	logConfFile = "/etc/floofctl/log.conf"
+	usersFile       = "/etc/floofctl/users.json"
+	configDir       = "/etc/floofctl"
+	auditLog        = "/var/log/floofctl/audit.log"
+	logConfFile     = "/etc/floofctl/log.conf"
+	tailVppFile     = "/etc/vpp/config/tail.vpp"
+	wireguardKeyDir = "/etc/floofos-config/wireguard"
 )
+
+var pendingTailCommands = make(map[string]bool)
 
 var commandAliases = map[string]string{
 	"conf":     "configure",
@@ -108,10 +112,13 @@ var completionTree = map[string][]string{
 		"commit",
 		"create",
 		"delete",
+		"ip",
+		"mpls",
 		"ping",
 		"rollback",
 		"set",
 		"show",
+		"sr",
 		"system",
 		"traceroute",
 		"exit", "end", "quit",
@@ -247,6 +254,160 @@ var completionTree = map[string][]string{
 	"show ip6 mfib":      {},
 	"show ip6 neighbor":  {},
 	"show ip6 neighbors": {},
+	"ip": {
+		"route",
+	},
+	"ip route": {
+		"add",
+		"del",
+	},
+	"ip route add": {
+		"<dst-ip-addr>/<width>",
+	},
+	"ip route del": {
+		"<dst-ip-addr>/<width>",
+	},
+	"mpls": {
+		"table",
+		"local-label",
+		"tunnel",
+	},
+	"mpls table": {
+		"add",
+		"del",
+	},
+	"mpls table add": {
+		"<table-id>",
+	},
+	"mpls table del": {
+		"<table-id>",
+	},
+	"mpls local-label": {
+		"add",
+		"del",
+	},
+	"mpls local-label add": {
+		"<label>",
+	},
+	"mpls local-label del": {
+		"<label>",
+	},
+	"mpls tunnel": {
+		"multicast",
+		"l2-only",
+		"via",
+	},
+	"sr": {
+		"mpls",
+		"localsid",
+		"policy",
+		"steer",
+		"pt",
+	},
+	"sr localsid": {
+		"del",
+		"address",
+	},
+	"sr localsid del": {
+		"address",
+	},
+	"sr localsid address": {
+		"<ipv6-address>",
+	},
+	"sr policy": {
+		"add",
+		"del",
+		"mod",
+	},
+	"sr policy add": {
+		"bsid",
+	},
+	"sr policy del": {
+		"bsid",
+		"index",
+	},
+	"sr policy mod": {
+		"bsid",
+		"index",
+	},
+	"sr steer": {
+		"del",
+		"l3",
+		"l2",
+	},
+	"sr steer l3": {
+		"<prefix>",
+	},
+	"sr steer l2": {
+		"<interface>",
+	},
+	"sr steer del": {
+		"l3",
+		"l2",
+	},
+	"sr pt": {
+		"add",
+		"del",
+	},
+	"sr pt add": {
+		"iface",
+	},
+	"sr pt del": {
+		"iface",
+	},
+	"sr mpls": {
+		"policy",
+		"steer",
+	},
+	"sr mpls policy": {
+		"add",
+		"del",
+		"mod",
+		"te",
+	},
+	"sr mpls policy add": {
+		"bsid",
+	},
+	"sr mpls policy del": {
+		"bsid",
+	},
+	"sr mpls policy mod": {
+		"bsid",
+	},
+	"sr mpls policy te": {
+		"bsid",
+	},
+	"sr mpls steer": {
+		"del",
+		"l3",
+	},
+	"sr mpls steer l3": {
+		"<prefix>",
+	},
+	"sr mpls steer del": {
+		"l3",
+	},
+	"wireguard": {
+		"create",
+		"delete",
+		"peer",
+	},
+	"wireguard create": {
+		"listen-port",
+	},
+	"wireguard delete": {
+		"<interface>",
+	},
+	"wireguard peer": {
+		"add",
+		"remove",
+	},
+	"wireguard peer add": {
+		"<wg-interface>",
+	},
+	"wireguard peer remove": {
+		"<peer-index>",
+	},
 	"show nat": {
 		"sessions",
 		"users",
@@ -275,6 +436,16 @@ var completionTree = map[string][]string{
 	"show mpls": {
 		"fib",
 		"interface",
+	},
+	"show wireguard": {
+		"interface",
+		"peer",
+		"mode",
+		"keypairs",
+		"keypair",
+	},
+	"show wireguard keypair": {
+		"<name>",
 	},
 	"show vxlan": {
 		"tunnel",
@@ -443,6 +614,19 @@ var completionTree = map[string][]string{
 		"queue",
 		"worker",
 	},
+	"set sr": {
+		"encaps",
+	},
+	"set sr encaps": {
+		"source",
+		"hop-limit",
+	},
+	"set sr encaps source": {
+		"addr",
+	},
+	"set sr encaps hop-limit": {
+		"<value>",
+	},
 	"set ip": {
 		"neighbor",
 		"punt",
@@ -540,9 +724,16 @@ var completionTree = map[string][]string{
 		"vhost-user",
 		"memif",
 		"sub-interface",
+		"wireguard",
 	},
 	"create user": {
 		"password",
+	},
+	"create wireguard": {
+		"keypair",
+	},
+	"create wireguard keypair": {
+		"name",
 	},
 	"create loopback":      {},
 	"create bridge-domain": {},
@@ -565,6 +756,13 @@ var completionTree = map[string][]string{
 		"vhost-user",
 		"memif",
 		"sub-interface",
+		"wireguard",
+	},
+	"delete wireguard": {
+		"keypair",
+	},
+	"delete wireguard keypair": {
+		"<name>",
 	},
 	"delete loopback":      {},
 	"delete bridge-domain": {},
@@ -824,7 +1022,7 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "who | awk '{print $2}' | sort -u | wc -l")
+		activeSessionsCmd := exec.Command("bash", "-c", "loginctl list-sessions --no-legend 2>/dev/null | wc -l")
 		sessionsOutput, _ := activeSessionsCmd.Output()
 		activeSessions := strings.TrimSpace(string(sessionsOutput))
 		if activeSessions == "" || activeSessions == "0" {
@@ -1073,6 +1271,26 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
+	if isIpRouteCommand(args) {
+		handleIpRouteCommand(args)
+		return false
+	}
+
+	if isMplsCommand(args) {
+		handleMplsCommand(args)
+		return false
+	}
+
+	if isSrv6Command(args) {
+		handleSrv6Command(args)
+		return false
+	}
+
+	if isWireguardCommand(args) {
+		handleWireguardCommand(args)
+		return false
+	}
+
 	if isBIRDCommand(line) {
 		executeBIRD(args)
 	} else if isFloofOSCommand(line) {
@@ -1309,6 +1527,26 @@ func processCommand(line string, liner *liner.State) bool {
 
 	if args[0] == "dns" && len(args) >= 2 && args[1] == "name-server" {
 		handleDNSCommand(args)
+		return false
+	}
+
+	if isIpRouteCommand(args) {
+		handleIpRouteCommand(args)
+		return false
+	}
+
+	if isMplsCommand(args) {
+		handleMplsCommand(args)
+		return false
+	}
+
+	if isSrv6Command(args) {
+		handleSrv6Command(args)
+		return false
+	}
+
+	if isWireguardCommand(args) {
+		handleWireguardCommand(args)
 		return false
 	}
 
@@ -2736,6 +2974,10 @@ func executeFloofOS(line string) {
 			return
 		}
 
+		if err := saveTailCommands(); err != nil {
+			fmt.Printf("Warning: Could not save tail.vpp: %v\n", err)
+		}
+
 		createAutoBackup(commitComment)
 
 		hasUnsavedChanges = false
@@ -2911,6 +3153,12 @@ func executeFloofOS(line string) {
 			}
 
 			createSimpleUserWithKey(username, password, sshKey)
+		} else if len(args) >= 3 && args[1] == "wireguard" && args[2] == "keypair" {
+			var keypairName string
+			if len(args) >= 5 && args[3] == "name" {
+				keypairName = args[4]
+			}
+			createWireguardKeypair(keypairName)
 		} else {
 			fmt.Println("Usage: create user <username> password <password> [ssh-key <public-key>]")
 		}
@@ -2938,6 +3186,10 @@ func executeFloofOS(line string) {
 			executePathvector(args[2:])
 		} else if len(args) >= 4 && args[1] == "traffic" && args[2] == "interface" {
 			showTrafficInterface(args[3])
+		} else if len(args) >= 3 && args[1] == "wireguard" && args[2] == "keypairs" {
+			showWireguardKeypairs()
+		} else if len(args) >= 4 && args[1] == "wireguard" && args[2] == "keypair" {
+			showWireguardKeypair(args[3])
 		} else if len(args) >= 2 && args[1] == "security" {
 			handleSecurityShowCommands(args[2:])
 		} else if len(args) >= 2 && args[1] == "service" {
@@ -2955,6 +3207,8 @@ func executeFloofOS(line string) {
 				return
 			}
 			deleteSystemUser(args[2])
+		} else if len(args) >= 4 && args[1] == "wireguard" && args[2] == "keypair" {
+			deleteWireguardKeypair(args[3])
 		} else if len(args) >= 2 && args[1] == "security" {
 			handleSecurityDeleteCommands(args[2:])
 		} else if len(args) >= 2 && args[1] == "service" {
@@ -3540,6 +3794,32 @@ func showConfiguration() {
 		}
 	}
 
+	if len(pendingTailCommands) > 0 {
+		tailGroups := make(map[string][]string)
+		tailGroupOrder := []string{}
+		for cmd := range pendingTailCommands {
+			parts := strings.Fields(cmd)
+			var prefix string
+			if len(parts) >= 2 {
+				prefix = parts[0] + " " + parts[1]
+			} else if len(parts) == 1 {
+				prefix = parts[0]
+			} else {
+				continue
+			}
+			if _, exists := tailGroups[prefix]; !exists {
+				tailGroupOrder = append(tailGroupOrder, prefix)
+			}
+			tailGroups[prefix] = append(tailGroups[prefix], cmd)
+		}
+		for _, prefix := range tailGroupOrder {
+			for _, cmd := range tailGroups[prefix] {
+				output.WriteString(cmd + "\n")
+			}
+			output.WriteString("!\n")
+		}
+	}
+
 	bgpEnabled := true
 	if logData, err := os.ReadFile("/etc/floofctl/log.conf"); err == nil {
 		lines := strings.Split(string(logData), "\n")
@@ -3771,7 +4051,7 @@ func getVPPConfigGrouped() [][]string {
 func getVPPConfigGroupedClean() [][]string {
 	var allCommands []string
 
-	for _, file := range []string{"/etc/vpp/config/head.vpp", "/etc/vpp/config/vppcfg.vpp", "/etc/vpp/config/tail.vpp"} {
+	for _, file := range []string{"/etc/vpp/config/head.vpp", "/etc/vpp/config/vppcfg.vpp"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			continue
@@ -4778,6 +5058,594 @@ var configFiles = []string{
 func initBackupSystem() {
 	os.MkdirAll(backupDir, 0755)
 	os.MkdirAll(rollbackDir, 0755)
+	loadTailCommands()
+}
+
+func loadTailCommands() {
+	data, err := os.ReadFile(tailVppFile)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(data), "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		pendingTailCommands[trimmed] = true
+	}
+}
+
+func saveTailCommands() error {
+	var commands []string
+	for cmd := range pendingTailCommands {
+		commands = append(commands, cmd)
+	}
+	content := strings.Join(commands, "\n")
+	if len(commands) > 0 {
+		content += "\n"
+	}
+	return os.WriteFile(tailVppFile, []byte(content), 0644)
+}
+
+func addTailCommand(cmd string) {
+	normalized := strings.TrimSpace(cmd)
+	if normalized == "" {
+		return
+	}
+	pendingTailCommands[normalized] = true
+	hasUnsavedChanges = true
+}
+
+func removeTailCommand(pattern string) bool {
+	normalized := strings.TrimSpace(pattern)
+	if normalized == "" {
+		return false
+	}
+	found := false
+	for cmd := range pendingTailCommands {
+		if strings.Contains(cmd, normalized) || cmd == normalized {
+			delete(pendingTailCommands, cmd)
+			found = true
+		}
+	}
+	if found {
+		hasUnsavedChanges = true
+	}
+	return found
+}
+
+func isIpRouteCommand(args []string) bool {
+	if len(args) >= 2 && args[0] == "ip" && args[1] == "route" {
+		return true
+	}
+	return false
+}
+
+func handleIpRouteCommand(args []string) bool {
+	if len(args) < 4 {
+		executeVPP(args)
+		return true
+	}
+	action := args[2]
+	if action == "add" {
+		executeVPP(args)
+		routeCmd := strings.Join(args, " ")
+		addTailCommand(routeCmd)
+		return true
+	} else if action == "del" {
+		executeVPP(args)
+		destParts := args[3:]
+		var destPrefix string
+		for _, p := range destParts {
+			if strings.Contains(p, "/") || strings.Contains(p, ".") || strings.Contains(p, ":") {
+				destPrefix = p
+				break
+			}
+		}
+		if destPrefix != "" {
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "ip route add") && strings.Contains(cmd, destPrefix) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+		}
+		return true
+	}
+	executeVPP(args)
+	return true
+}
+
+func isMplsCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "mpls" {
+		return true
+	}
+	if len(args) >= 2 && args[0] == "sr" && args[1] == "mpls" {
+		return true
+	}
+	if len(args) >= 3 && args[0] == "set" && args[1] == "interface" && args[2] == "mpls" {
+		return true
+	}
+	return false
+}
+
+func handleMplsCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+	if args[0] == "mpls" {
+		if args[1] == "table" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" && len(args) >= 4 {
+				executeVPP(args)
+				tableId := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "mpls table add") && strings.Contains(cmd, tableId) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				return true
+			}
+		}
+		if args[1] == "local-label" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" && len(args) >= 4 {
+				executeVPP(args)
+				labelValue := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "mpls local-label add") && strings.Contains(cmd, " "+labelValue+" ") {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				return true
+			}
+		}
+		if args[1] == "tunnel" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+	}
+	if args[0] == "sr" && len(args) >= 3 && args[1] == "mpls" {
+		if args[2] == "policy" && len(args) >= 4 {
+			if args[3] == "add" || args[3] == "te" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[3] == "del" && len(args) >= 6 {
+				executeVPP(args)
+				var bsidValue string
+				for i, a := range args {
+					if a == "bsid" && i+1 < len(args) {
+						bsidValue = args[i+1]
+						break
+					}
+				}
+				if bsidValue != "" {
+					for cmd := range pendingTailCommands {
+						if (strings.HasPrefix(cmd, "sr mpls policy add") || strings.HasPrefix(cmd, "sr mpls policy te")) && strings.Contains(cmd, "bsid "+bsidValue) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			} else if args[3] == "mod" {
+				executeVPP(args)
+				var bsidValue string
+				for i, a := range args {
+					if a == "bsid" && i+1 < len(args) {
+						bsidValue = args[i+1]
+						break
+					}
+				}
+				if bsidValue != "" {
+					for cmd := range pendingTailCommands {
+						if strings.HasPrefix(cmd, "sr mpls policy add") && strings.Contains(cmd, "bsid "+bsidValue) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+		if args[2] == "steer" && len(args) >= 4 {
+			if args[3] == "del" && len(args) >= 5 {
+				executeVPP(args)
+				var prefix string
+				for i, a := range args {
+					if a == "l3" && i+1 < len(args) {
+						prefix = args[i+1]
+						break
+					}
+				}
+				if prefix != "" {
+					for cmd := range pendingTailCommands {
+						if strings.HasPrefix(cmd, "sr mpls steer l3") && strings.Contains(cmd, prefix) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			} else if args[3] == "l3" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+	}
+	if args[0] == "set" && len(args) >= 4 && args[1] == "interface" && args[2] == "mpls" {
+		executeVPP(args)
+		ifaceName := args[3]
+		enableDisable := ""
+		if len(args) >= 5 {
+			enableDisable = args[4]
+		}
+		if enableDisable == "enable" {
+			addTailCommand(fullCmd)
+		} else if enableDisable == "disable" {
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "set interface mpls") && strings.Contains(cmd, ifaceName) && strings.Contains(cmd, "enable") {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+		}
+		return true
+	}
+	executeVPP(args)
+	return true
+}
+
+func isSrv6Command(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "sr" && len(args) >= 2 {
+		if args[1] == "localsid" || args[1] == "policy" || args[1] == "steer" || args[1] == "pt" {
+			return true
+		}
+	}
+	if args[0] == "set" && len(args) >= 3 && args[1] == "sr" {
+		return true
+	}
+	return false
+}
+
+func handleSrv6Command(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+	if args[0] == "sr" {
+		if args[1] == "localsid" {
+			if len(args) >= 3 && args[2] == "del" {
+				executeVPP(args)
+				var localsidAddr string
+				for i, a := range args {
+					if a == "address" && i+1 < len(args) {
+						localsidAddr = args[i+1]
+						break
+					}
+				}
+				if localsidAddr != "" {
+					for cmd := range pendingTailCommands {
+						if strings.HasPrefix(cmd, "sr localsid address") && strings.Contains(cmd, localsidAddr) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			} else if len(args) >= 3 && args[2] == "address" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+		if args[1] == "policy" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" {
+				executeVPP(args)
+				var bsidValue, indexValue string
+				for i, a := range args {
+					if a == "bsid" && i+1 < len(args) {
+						bsidValue = args[i+1]
+					}
+					if a == "index" && i+1 < len(args) {
+						indexValue = args[i+1]
+					}
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "sr policy add") {
+						if bsidValue != "" && strings.Contains(cmd, "bsid "+bsidValue) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+						if indexValue != "" && strings.Contains(cmd, "index "+indexValue) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			} else if args[2] == "mod" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+		if args[1] == "steer" && len(args) >= 3 {
+			if args[2] == "del" {
+				executeVPP(args)
+				var prefix, iface string
+				for i, a := range args {
+					if a == "l3" && i+1 < len(args) {
+						prefix = args[i+1]
+					}
+					if a == "l2" && i+1 < len(args) {
+						iface = args[i+1]
+					}
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "sr steer l3") && prefix != "" && strings.Contains(cmd, prefix) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+					if strings.HasPrefix(cmd, "sr steer l2") && iface != "" && strings.Contains(cmd, iface) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				return true
+			} else if args[2] == "l3" || args[2] == "l2" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+		if args[1] == "pt" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" && len(args) >= 5 {
+				executeVPP(args)
+				var ifaceName string
+				for i, a := range args {
+					if a == "iface" && i+1 < len(args) {
+						ifaceName = args[i+1]
+						break
+					}
+				}
+				if ifaceName != "" {
+					for cmd := range pendingTailCommands {
+						if strings.HasPrefix(cmd, "sr pt add") && strings.Contains(cmd, ifaceName) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			}
+		}
+	}
+	if args[0] == "set" && len(args) >= 3 && args[1] == "sr" {
+		executeVPP(args)
+		addTailCommand(fullCmd)
+		return true
+	}
+	executeVPP(args)
+	return true
+}
+
+func isWireguardCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "wireguard" {
+		return true
+	}
+	if args[0] == "set" && len(args) >= 3 && args[1] == "wireguard" {
+		return true
+	}
+	return false
+}
+
+func handleWireguardCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+	if args[0] == "wireguard" {
+		if args[1] == "create" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		} else if args[1] == "delete" && len(args) >= 3 {
+			executeVPP(args)
+			ifaceName := args[2]
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "wireguard create") && strings.Contains(cmd, ifaceName) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+			return true
+		} else if args[1] == "peer" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "remove" && len(args) >= 4 {
+				executeVPP(args)
+				peerIndex := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "wireguard peer add") {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+						_ = peerIndex
+					}
+				}
+				return true
+			}
+		}
+	}
+	if args[0] == "set" && len(args) >= 3 && args[1] == "wireguard" {
+		executeVPP(args)
+		addTailCommand(fullCmd)
+		return true
+	}
+	executeVPP(args)
+	return true
+}
+
+func createWireguardKeypair(name string) {
+	os.MkdirAll(wireguardKeyDir, 0700)
+	if name == "" {
+		for i := 1; ; i++ {
+			candidateName := fmt.Sprintf("wg-key-%d", i)
+			privateFile := filepath.Join(wireguardKeyDir, candidateName+".private")
+			if _, err := os.Stat(privateFile); os.IsNotExist(err) {
+				name = candidateName
+				break
+			}
+		}
+	}
+	privateFile := filepath.Join(wireguardKeyDir, name+".private")
+	publicFile := filepath.Join(wireguardKeyDir, name+".public")
+	if _, err := os.Stat(privateFile); err == nil {
+		fmt.Printf("Error: Keypair '%s' already exists\n", name)
+		return
+	}
+	genKeyCmd := exec.Command("wg", "genkey")
+	privateKey, err := genKeyCmd.Output()
+	if err != nil {
+		fmt.Printf("Error generating private key: %v\n", err)
+		fmt.Println("Make sure wireguard-tools is installed")
+		return
+	}
+	privateKeyStr := strings.TrimSpace(string(privateKey))
+	pubKeyCmd := exec.Command("wg", "pubkey")
+	pubKeyCmd.Stdin = strings.NewReader(privateKeyStr)
+	publicKey, err := pubKeyCmd.Output()
+	if err != nil {
+		fmt.Printf("Error generating public key: %v\n", err)
+		return
+	}
+	publicKeyStr := strings.TrimSpace(string(publicKey))
+	if err := os.WriteFile(privateFile, []byte(privateKeyStr+"\n"), 0600); err != nil {
+		fmt.Printf("Error saving private key: %v\n", err)
+		return
+	}
+	if err := os.WriteFile(publicFile, []byte(publicKeyStr+"\n"), 0644); err != nil {
+		fmt.Printf("Error saving public key: %v\n", err)
+		return
+	}
+	fmt.Printf("WireGuard keypair '%s' generated successfully\n", name)
+	fmt.Printf("  Private key: %s\n", privateKeyStr)
+	fmt.Printf("  Public key:  %s\n", publicKeyStr)
+	fmt.Println()
+	fmt.Printf("Keys saved to:\n")
+	fmt.Printf("  %s\n", privateFile)
+	fmt.Printf("  %s\n", publicFile)
+	hasUnsavedChanges = true
+}
+
+func showWireguardKeypairs() {
+	entries, err := os.ReadDir(wireguardKeyDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			fmt.Println("No WireGuard keypairs found")
+			return
+		}
+		fmt.Printf("Error reading keypairs: %v\n", err)
+		return
+	}
+	keypairs := make(map[string]bool)
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".private") {
+			name := strings.TrimSuffix(entry.Name(), ".private")
+			keypairs[name] = true
+		}
+	}
+	if len(keypairs) == 0 {
+		fmt.Println("No WireGuard keypairs found")
+		return
+	}
+	fmt.Println("WireGuard Keypairs:")
+	fmt.Println("-------------------")
+	for name := range keypairs {
+		privateFile := filepath.Join(wireguardKeyDir, name+".private")
+		publicFile := filepath.Join(wireguardKeyDir, name+".public")
+		privateKey := ""
+		publicKey := ""
+		if data, err := os.ReadFile(privateFile); err == nil {
+			privateKey = strings.TrimSpace(string(data))
+		}
+		if data, err := os.ReadFile(publicFile); err == nil {
+			publicKey = strings.TrimSpace(string(data))
+		}
+		fmt.Printf("\nName: %s\n", name)
+		fmt.Printf("  Private key: %s\n", privateKey)
+		fmt.Printf("  Public key:  %s\n", publicKey)
+	}
+	fmt.Println()
+}
+
+func showWireguardKeypair(name string) {
+	privateFile := filepath.Join(wireguardKeyDir, name+".private")
+	publicFile := filepath.Join(wireguardKeyDir, name+".public")
+	if _, err := os.Stat(privateFile); os.IsNotExist(err) {
+		fmt.Printf("Error: Keypair '%s' not found\n", name)
+		return
+	}
+	privateKey := ""
+	publicKey := ""
+	if data, err := os.ReadFile(privateFile); err == nil {
+		privateKey = strings.TrimSpace(string(data))
+	}
+	if data, err := os.ReadFile(publicFile); err == nil {
+		publicKey = strings.TrimSpace(string(data))
+	}
+	fmt.Printf("WireGuard Keypair: %s\n", name)
+	fmt.Printf("  Private key: %s\n", privateKey)
+	fmt.Printf("  Public key:  %s\n", publicKey)
+}
+
+func deleteWireguardKeypair(name string) {
+	privateFile := filepath.Join(wireguardKeyDir, name+".private")
+	publicFile := filepath.Join(wireguardKeyDir, name+".public")
+	if _, err := os.Stat(privateFile); os.IsNotExist(err) {
+		fmt.Printf("Error: Keypair '%s' not found\n", name)
+		return
+	}
+	os.Remove(privateFile)
+	os.Remove(publicFile)
+	fmt.Printf("WireGuard keypair '%s' deleted\n", name)
+	hasUnsavedChanges = true
 }
 
 func createAutoBackup(comment string) {
