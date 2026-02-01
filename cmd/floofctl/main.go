@@ -112,6 +112,7 @@ var completionTree = map[string][]string{
 		"commit",
 		"create",
 		"delete",
+		"edit",
 		"ip",
 		"mpls",
 		"ping",
@@ -133,6 +134,12 @@ var completionTree = map[string][]string{
 		"up",
 		"debug",
 		"dump",
+	},
+	"edit": {
+		"bgp",
+	},
+	"edit bgp": {
+		"raw",
 	},
 	"commit": {
 		"comment",
@@ -683,6 +690,101 @@ var completionTree = map[string][]string{
 	"set protocol bgp logging": {
 		"enable",
 		"disable",
+	},
+	"set bgp": {
+		"asn",
+		"router-id",
+		"prefixes",
+		"local-communities",
+		"origin-communities",
+		"blocklist",
+		"blocklist-urls",
+		"blocklist-files",
+		"bogon-asns",
+		"transit-asns",
+		"rtr-server",
+		"irr-server",
+		"irr-query-timeout",
+		"bgpq-args",
+		"peeringdb-api-key",
+		"peeringdb-url",
+		"peeringdb-query-timeout",
+		"peeringdb-cache",
+		"accept-default",
+		"default-route",
+		"merge-paths",
+		"keep-filtered",
+		"rpki-enable",
+		"blackhole-bogon-asns",
+		"no-announce",
+		"no-accept",
+		"stun",
+		"source4",
+		"source6",
+		"confederation",
+		"raw-config",
+		"bogons4",
+		"bogons6",
+		"system",
+		"policy",
+		"peer",
+		"logging",
+	},
+	"set bgp logging": {
+		"enable",
+		"disable",
+	},
+	"set bgp system": {
+		"kernel",
+		"mrt",
+		"optimizer",
+	},
+	"set bgp system kernel": {
+		"learn",
+		"export",
+		"table",
+		"scan-time",
+		"reject-connected",
+		"accept4",
+		"accept6",
+		"reject4",
+		"reject6",
+		"statics",
+		"srd-communities",
+	},
+	"set bgp system optimizer": {
+		"targets",
+		"latency-threshold",
+		"packet-loss-threshold",
+		"modifier",
+		"probe-count",
+		"probe-timeout",
+		"probe-interval",
+		"cache-size",
+		"probe-udp",
+		"exit-on-cache-full",
+	},
+	"set bgp policy": {
+		"<policy-name>",
+	},
+	"set bgp peer": {
+		"<peer-name>",
+	},
+	"delete bgp": {
+		"peer",
+		"policy",
+		"prefixes",
+		"local-communities",
+		"accept-default",
+		"default-route",
+		"merge-paths",
+		"keep-filtered",
+		"rpki-enable",
+		"peeringdb-cache",
+		"blackhole-bogon-asns",
+		"no-announce",
+		"no-accept",
+		"stun",
 	},
 	"set security": {
 		"firewall",
@@ -1291,6 +1393,51 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
+	if isGreCommand(args) {
+		handleGreCommand(args)
+		return false
+	}
+
+	if isIpsecCommand(args) {
+		handleIpsecCommand(args)
+		return false
+	}
+
+	if isIpipCommand(args) {
+		handleIpipCommand(args)
+		return false
+	}
+
+	if isIkev2Command(args) {
+		handleIkev2Command(args)
+		return false
+	}
+
+	if isL3xcCommand(args) {
+		handleL3xcCommand(args)
+		return false
+	}
+
+	if isL2Command(args) {
+		handleL2Command(args)
+		return false
+	}
+
+	if isQosCommand(args) {
+		handleQosCommand(args)
+		return false
+	}
+
+	if isPolicerCommand(args) {
+		handlePolicerCommand(args)
+		return false
+	}
+
+	if isBGPCommand(args) {
+		handleBGPCommand(args)
+		return false
+	}
+
 	if isBIRDCommand(line) {
 		executeBIRD(args)
 	} else if isFloofOSCommand(line) {
@@ -1348,6 +1495,20 @@ func completer(line string) []string {
 	candidates, exists := completionTree[contextKey]
 	if !exists {
 		return nil
+	}
+
+	if contextKey == "set bgp peer" || contextKey == "delete bgp peer" {
+		peerNames := getBGPPeerNames()
+		if len(peerNames) > 0 {
+			candidates = append(peerNames, "<peer-name>")
+		}
+	}
+
+	if contextKey == "set bgp policy" || contextKey == "delete bgp policy" {
+		policyNames := getBGPPolicyNames()
+		if len(policyNames) > 0 {
+			candidates = append(policyNames, "<policy-name>")
+		}
 	}
 
 	var matches []string
@@ -1550,6 +1711,46 @@ func processCommand(line string, liner *liner.State) bool {
 		return false
 	}
 
+	if isGreCommand(args) {
+		handleGreCommand(args)
+		return false
+	}
+
+	if isIpsecCommand(args) {
+		handleIpsecCommand(args)
+		return false
+	}
+
+	if isIpipCommand(args) {
+		handleIpipCommand(args)
+		return false
+	}
+
+	if isIkev2Command(args) {
+		handleIkev2Command(args)
+		return false
+	}
+
+	if isL3xcCommand(args) {
+		handleL3xcCommand(args)
+		return false
+	}
+
+	if isL2Command(args) {
+		handleL2Command(args)
+		return false
+	}
+
+	if isQosCommand(args) {
+		handleQosCommand(args)
+		return false
+	}
+
+	if isPolicerCommand(args) {
+		handlePolicerCommand(args)
+		return false
+	}
+
 	if isBIRDCommand(line) {
 		executeBIRD(args)
 	} else if isFloofOSCommand(line) {
@@ -1572,6 +1773,7 @@ func showHelp(line string) {
 			var output strings.Builder
 			output.WriteString("Possible completions:\n")
 			output.WriteString("  all           Global configuration\n")
+			output.WriteString("  bgp           BGP routing protocol configuration\n")
 			output.WriteString("  hostname      System hostname\n")
 			output.WriteString("  protocol      Routing protocol configuration\n")
 			output.WriteString("  security [ firewall | fail2ban ]\n")
@@ -1589,6 +1791,29 @@ func showHelp(line string) {
 			}
 			printWithPager(output.String())
 			return
+		}
+
+		if len(args) >= 2 && args[0] == "set" && args[1] == "bgp" {
+			showBGPHelp(args[2:])
+			return
+		}
+
+		if len(args) >= 2 && args[0] == "delete" && args[1] == "bgp" {
+			showDeleteBGPHelp(args[2:])
+			return
+		}
+
+		if len(args) >= 1 && args[0] == "edit" {
+			if len(args) == 1 {
+				fmt.Println("Possible completions:")
+				fmt.Println("  bgp           Edit BGP configuration")
+				return
+			}
+			if len(args) >= 2 && args[1] == "bgp" {
+				fmt.Println("Possible completions:")
+				fmt.Println("  raw           Edit /etc/pathvector.yml directly")
+				return
+			}
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "service" {
@@ -1909,6 +2134,8 @@ func showHelp(line string) {
 			output.WriteString("  system        System information\n")
 			output.WriteString("  traffic       Interface traffic\n")
 			output.WriteString("  users         CLI users\n")
+			output.WriteString("  wireguard keypair [<name>] | keypairs\n")
+			output.WriteString("                WireGuard keypairs\n")
 			vppCmd := exec.Command("vppctl", "show", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -1919,6 +2146,32 @@ func showHelp(line string) {
 			}
 
 			printWithPager(output.String())
+			return
+		}
+
+		if len(args) == 2 && args[0] == "show" && args[1] == "wireguard" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  keypair <name>")
+			fmt.Println("                Show specific WireGuard keypair")
+			fmt.Println("  keypairs      Show all WireGuard keypairs")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <name>        Name of keypair to show")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show the specified keypair")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypairs" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show all WireGuard keypairs")
 			return
 		}
 
@@ -2111,6 +2364,8 @@ func showHelp(line string) {
 			output.WriteString("Possible completions:\n")
 			output.WriteString("  user <username>\n")
 			output.WriteString("                Delete CLI user\n")
+			output.WriteString("  wireguard keypair <name>\n")
+			output.WriteString("                Delete WireGuard keypair\n")
 			output.WriteString("  security firewall rule <name>\n")
 			output.WriteString("                Delete firewall rule\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
@@ -2133,9 +2388,21 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "delete" && args[1] == "user" {
+		if len(args) == 2 && args[0] == "delete" && args[1] == "wireguard" {
 			fmt.Println("Possible completions:")
-			fmt.Println("  <username>    Username to delete")
+			fmt.Println("  keypair       Delete WireGuard keypair")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <name>        Name of keypair to delete")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Delete the specified keypair")
 			return
 		}
 
@@ -2251,6 +2518,8 @@ func showHelp(line string) {
 			output.WriteString("Possible completions:\n")
 			output.WriteString("  user <username> password <password> [ssh-key <key>]\n")
 			output.WriteString("                Create new CLI user with optional SSH key\n")
+			output.WriteString("  wireguard keypair [name <name>]\n")
+			output.WriteString("                Generate WireGuard keypair for VPN tunnels\n")
 			vppCmd := exec.Command("vppctl", "create", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -2260,6 +2529,31 @@ func showHelp(line string) {
 				}
 			}
 			printWithPager(output.String())
+			return
+		}
+
+		if len(args) == 2 && args[0] == "create" && args[1] == "wireguard" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  keypair       Generate WireGuard keypair")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Generate keypair with auto-generated name")
+			fmt.Println("  name          Specify keypair name")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <name>        Name for the WireGuard keypair")
+			return
+		}
+
+		if len(args) == 5 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Generate keypair with specified name")
 			return
 		}
 
@@ -2933,14 +3227,34 @@ func executeFloofOS(line string) {
 			commitComment = strings.Trim(args[2], "\"")
 		}
 
-		pvCmd := exec.Command("bash", "-c", "pathvector generate")
-		pvOutput, pvErr := pvCmd.CombinedOutput()
-		if pvErr != nil {
-			fmt.Printf("Error: pathvector generate failed: %v\n", pvErr)
-			if len(pvOutput) > 0 {
-				fmt.Print(string(pvOutput))
+		bgpValid, bgpErrors := validateBGPConfig()
+		if !bgpValid {
+			fmt.Println("Warning: BGP configuration incomplete, skipping pathvector generate:")
+			for _, err := range bgpErrors {
+				fmt.Printf("  - %s\n", err)
 			}
-			return
+		} else if isBGPConfigured() {
+			yamlContent, err := generatePathvectorYAML()
+			if err != nil {
+				fmt.Printf("Error: Failed to generate pathvector.yml: %v\n", err)
+			} else {
+				if _, err := os.Stat(pathvectorFile); err == nil {
+					backupFile := pathvectorFile + ".bak"
+					os.Rename(pathvectorFile, backupFile)
+				}
+				if err := os.WriteFile(pathvectorFile, []byte(yamlContent), 0644); err != nil {
+					fmt.Printf("Error: Failed to write pathvector.yml: %v\n", err)
+				} else {
+					pvCmd := exec.Command("bash", "-c", "pathvector generate")
+					pvOutput, pvErr := pvCmd.CombinedOutput()
+					if pvErr != nil {
+						fmt.Printf("Error: pathvector generate failed: %v\n", pvErr)
+						if len(pvOutput) > 0 {
+							fmt.Print(string(pvOutput))
+						}
+					}
+				}
+			}
 		}
 
 		writeCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg dump -o /etc/vpp/dataplane.yaml")
@@ -3085,9 +3399,8 @@ func executeFloofOS(line string) {
 					} else {
 						fmt.Println("Usage: set protocol bgp logging <enable|disable>")
 					}
-				} else if len(args) == 3 {
-					editBGPConfig()
-					hasUnsavedChanges = true
+				} else {
+					fmt.Println("Unknown protocol command. Use 'set bgp <command>' or 'edit bgp raw'")
 				}
 			} else {
 				fmt.Println("Unknown protocol")
@@ -3095,7 +3408,7 @@ func executeFloofOS(line string) {
 		} else if args[1] == "bgp" {
 			if len(args) >= 3 && args[2] == "logging" {
 				if len(args) < 4 {
-					fmt.Println("Usage: set protocol bgp logging <enable|disable>")
+					fmt.Println("Usage: set bgp logging <enable|disable>")
 					return
 				}
 				if args[3] == "enable" {
@@ -3106,8 +3419,7 @@ func executeFloofOS(line string) {
 					fmt.Println("Usage: set bgp logging <enable|disable>")
 				}
 			} else {
-				editBGPConfig()
-				hasUnsavedChanges = true
+				handleBGPCommand(args)
 			}
 		} else if args[1] == "system" {
 			if len(args) >= 3 && args[2] == "logging" {
@@ -3213,8 +3525,17 @@ func executeFloofOS(line string) {
 			handleSecurityDeleteCommands(args[2:])
 		} else if len(args) >= 2 && args[1] == "service" {
 			handleServiceDeleteCommands(args[2:])
+		} else if len(args) >= 2 && args[1] == "bgp" {
+			handleBGPCommand(args)
 		} else {
-			fmt.Println("Usage: delete user <username> | delete security ... | delete service ...")
+			fmt.Println("Usage: delete user <username> | delete security ... | delete service ... | delete bgp ...")
+		}
+
+	case "edit":
+		if len(args) >= 3 && args[1] == "bgp" && args[2] == "raw" {
+			editBGPConfigRaw()
+		} else {
+			fmt.Println("Usage: edit bgp raw")
 		}
 
 	default:
@@ -3830,17 +4151,17 @@ func showConfiguration() {
 			}
 		}
 	}
-	if info, err := os.Stat("/etc/pathvector.yml"); err == nil {
-		lastMod := info.ModTime().Format("2006-01-02 15:04:05")
-		output.WriteString(fmt.Sprintf("!BGP Configuration Last modified: %s\n", lastMod))
-		output.WriteString("!Edit with: set protocol bgp\n")
-		if bgpEnabled {
-			output.WriteString("set protocol bgp logging enable\n")
-		} else {
-			output.WriteString("set protocol bgp logging disable\n")
-		}
-		output.WriteString("!\n")
+
+	bgpConfigStr := getBGPConfigForShowConfiguration()
+	if bgpConfigStr != "" {
+		output.WriteString(bgpConfigStr)
 	}
+	if bgpEnabled {
+		output.WriteString("set bgp logging enable\n")
+	} else {
+		output.WriteString("set bgp logging disable\n")
+	}
+	output.WriteString("!\n")
 
 	securityLines := []string{}
 	firewallEnabled := false
@@ -4178,7 +4499,7 @@ func parseFirewallRulesForConfig(rulesetStr string) []string {
 	return rules
 }
 
-func editBGPConfig() {
+func editBGPConfigRaw() {
 	editor := "micro"
 
 	cmd := exec.Command(editor, "/etc/pathvector.yml")
@@ -4192,6 +4513,15 @@ func editBGPConfig() {
 		return
 	}
 
+	if bgpConfig == nil {
+		initBGPConfig()
+	}
+	if err := parsePathvectorYAML(); err != nil {
+		fmt.Printf("Warning: Could not parse pathvector.yml: %v\n", err)
+	}
+	saveBGPState()
+
+	hasUnsavedChanges = true
 	fmt.Println("BGP configuration updated. Run 'commit' to apply changes.")
 }
 
@@ -4234,11 +4564,19 @@ func isFloofOSCommand(line string) bool {
 		return true
 	}
 
-	if firstWord == "create" && len(args) >= 2 && args[1] == "user" {
-		return true
+	if firstWord == "create" && len(args) >= 2 {
+		if args[1] == "user" || args[1] == "wireguard" {
+			return true
+		}
 	}
 	if firstWord == "delete" && len(args) >= 2 {
-		if args[1] == "user" || args[1] == "security" || args[1] == "service" {
+		if args[1] == "user" || args[1] == "security" || args[1] == "service" || args[1] == "wireguard" || args[1] == "bgp" {
+			return true
+		}
+	}
+
+	if firstWord == "edit" && len(args) >= 2 {
+		if args[1] == "bgp" {
 			return true
 		}
 	}
@@ -4265,6 +4603,11 @@ func isFloofOSCommand(line string) bool {
 		}
 		if secondWord == "traffic" && len(args) >= 4 && args[2] == "interface" {
 			return true
+		}
+		if secondWord == "wireguard" && len(args) >= 3 {
+			if args[2] == "keypair" || args[2] == "keypairs" {
+				return true
+			}
 		}
 	}
 
@@ -5516,6 +5859,1071 @@ func handleWireguardCommand(args []string) bool {
 	if args[0] == "set" && len(args) >= 3 && args[1] == "wireguard" {
 		executeVPP(args)
 		addTailCommand(fullCmd)
+		return true
+	}
+	executeVPP(args)
+	return true
+}
+
+func isGreCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "create" && len(args) >= 2 && args[1] == "gre" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "gre" {
+		return true
+	}
+	return false
+}
+
+func isIpsecCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "ipsec" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "ipsec" {
+		return true
+	}
+	if args[0] == "clear" && len(args) >= 2 && args[1] == "ipsec" {
+		return true
+	}
+	if args[0] == "set" && len(args) >= 2 {
+		if args[1] == "ipsec" {
+			return true
+		}
+		if len(args) >= 3 && args[1] == "interface" && args[2] == "ipsec" {
+			return true
+		}
+	}
+	return false
+}
+
+func isIpipCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "create" && len(args) >= 2 {
+		if args[1] == "ipip" || args[1] == "6rd" {
+			return true
+		}
+	}
+	if args[0] == "delete" && len(args) >= 2 {
+		if args[1] == "ipip" || args[1] == "6rd" {
+			return true
+		}
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "ipip" {
+		return true
+	}
+	return false
+}
+
+func isIkev2Command(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "ikev2" {
+		return true
+	}
+	if args[0] == "set" && len(args) >= 2 && args[1] == "ikev2" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "ikev2" {
+		return true
+	}
+	return false
+}
+
+func isL3xcCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "l3xc" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "l3xc" {
+		return true
+	}
+	return false
+}
+
+func handleL3xcCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "l3xc" {
+		if len(args) >= 2 && args[1] == "add" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		} else if len(args) >= 2 && args[1] == "del" {
+			executeVPP(args)
+			var ifaceName string
+			if len(args) >= 3 {
+				ifaceName = args[2]
+			}
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "l3xc add") && strings.Contains(cmd, ifaceName) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+			return true
+		}
+	}
+
+	if args[0] == "show" && args[1] == "l3xc" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func isL2Command(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "bvi" {
+		return true
+	}
+	if args[0] == "l2fib" {
+		return true
+	}
+	if args[0] == "l2" && len(args) >= 2 && args[1] == "rewrite" {
+		return true
+	}
+	if args[0] == "set" && len(args) >= 3 {
+		if args[1] == "interface" && args[2] == "l2" {
+			return true
+		}
+		if args[1] == "bridge-domain" {
+			if len(args) >= 4 && args[3] == "arp" {
+				return true
+			}
+		}
+		if args[1] == "l2fib" {
+			return true
+		}
+	}
+	if args[0] == "clear" && len(args) >= 2 && args[1] == "l2fib" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 {
+		if args[1] == "l2fib" || args[1] == "l2patch" || args[1] == "l2xcrw" || args[1] == "mode" {
+			return true
+		}
+		if args[1] == "l2" && len(args) >= 3 && args[2] == "rewrite" {
+			return true
+		}
+	}
+	return false
+}
+
+func isQosCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "qos" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "qos" {
+		return true
+	}
+	return false
+}
+
+func handleQosCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "qos" {
+		if args[1] == "egress" && len(args) >= 3 && args[2] == "map" {
+			hasDelete := false
+			for _, arg := range args {
+				if arg == "delete" {
+					hasDelete = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasDelete {
+				var mapId string
+				for i, arg := range args {
+					if arg == "id" && i+1 < len(args) {
+						mapId = args[i+1]
+						break
+					}
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "qos egress map") && strings.Contains(cmd, "id "+mapId) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+
+		if args[1] == "mark" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+
+		if args[1] == "record" {
+			hasDisable := false
+			for _, arg := range args {
+				if arg == "disable" {
+					hasDisable = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasDisable {
+				var ifaceName string
+				if len(args) >= 4 {
+					ifaceName = args[3]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "qos record") && strings.Contains(cmd, ifaceName) && !strings.Contains(cmd, "disable") {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+
+		if args[1] == "store" {
+			hasDisable := false
+			for _, arg := range args {
+				if arg == "disable" {
+					hasDisable = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasDisable {
+				var ifaceName string
+				if len(args) >= 4 {
+					ifaceName = args[3]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "qos store") && strings.Contains(cmd, ifaceName) && !strings.Contains(cmd, "disable") {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+	}
+
+	if args[0] == "show" && args[1] == "qos" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func isPolicerCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if args[0] == "policer" {
+		return true
+	}
+	if args[0] == "configure" && len(args) >= 2 && args[1] == "policer" {
+		return true
+	}
+	if args[0] == "show" && len(args) >= 2 && args[1] == "policer" {
+		return true
+	}
+	return false
+}
+
+func handlePolicerCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "policer" {
+		if args[1] == "add" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+
+		if args[1] == "del" {
+			executeVPP(args)
+			var policerName, policerIndex string
+			for i, arg := range args {
+				if arg == "name" && i+1 < len(args) {
+					policerName = args[i+1]
+				}
+				if arg == "index" && i+1 < len(args) {
+					policerIndex = args[i+1]
+				}
+			}
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "policer add") {
+					if policerName != "" && strings.Contains(cmd, "name "+policerName) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				if strings.HasPrefix(cmd, "configure policer") || strings.HasPrefix(cmd, "policer bind") ||
+					strings.HasPrefix(cmd, "policer input") || strings.HasPrefix(cmd, "policer output") {
+					if policerName != "" && strings.Contains(cmd, policerName) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+					if policerIndex != "" && strings.Contains(cmd, "index "+policerIndex) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			}
+			return true
+		}
+
+		if args[1] == "bind" {
+			hasUnbind := false
+			for _, arg := range args {
+				if arg == "unbind" {
+					hasUnbind = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasUnbind {
+				var policerName string
+				for i, arg := range args {
+					if arg == "name" && i+1 < len(args) {
+						policerName = args[i+1]
+						break
+					}
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "policer bind") && strings.Contains(cmd, policerName) && !strings.Contains(cmd, "unbind") {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+
+		if args[1] == "input" {
+			hasUnapply := false
+			for _, arg := range args {
+				if arg == "unapply" {
+					hasUnapply = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasUnapply {
+				var policerName, ifaceName string
+				for i, arg := range args {
+					if arg == "name" && i+1 < len(args) {
+						policerName = args[i+1]
+					}
+				}
+				if len(args) >= 3 {
+					ifaceName = args[len(args)-1]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "policer input") && !strings.Contains(cmd, "unapply") {
+						if (policerName != "" && strings.Contains(cmd, policerName)) || strings.Contains(cmd, ifaceName) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+
+		if args[1] == "output" {
+			hasUnapply := false
+			for _, arg := range args {
+				if arg == "unapply" {
+					hasUnapply = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasUnapply {
+				var policerName, ifaceName string
+				for i, arg := range args {
+					if arg == "name" && i+1 < len(args) {
+						policerName = args[i+1]
+					}
+				}
+				if len(args) >= 3 {
+					ifaceName = args[len(args)-1]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "policer output") && !strings.Contains(cmd, "unapply") {
+						if (policerName != "" && strings.Contains(cmd, policerName)) || strings.Contains(cmd, ifaceName) {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+
+		if args[1] == "reset" {
+			executeVPP(args)
+			return true
+		}
+	}
+
+	if args[0] == "configure" && args[1] == "policer" {
+		executeVPP(args)
+		addTailCommand(fullCmd)
+		return true
+	}
+
+	if args[0] == "show" && args[1] == "policer" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func handleL2Command(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "bvi" {
+		if args[1] == "create" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		} else if args[1] == "delete" && len(args) >= 3 {
+			executeVPP(args)
+			ifaceName := args[2]
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "bvi create") {
+					if strings.Contains(cmd, "instance") {
+						parts := strings.Fields(cmd)
+						for i, p := range parts {
+							if p == "instance" && i+1 < len(parts) {
+								if strings.Contains(ifaceName, parts[i+1]) {
+									delete(pendingTailCommands, cmd)
+									hasUnsavedChanges = true
+								}
+							}
+						}
+					}
+				}
+			}
+			return true
+		}
+	}
+
+	if args[0] == "l2fib" {
+		if args[1] == "add" {
+			executeVPP(args)
+			hasStatic := false
+			for _, arg := range args {
+				if arg == "static" {
+					hasStatic = true
+					break
+				}
+			}
+			if hasStatic {
+				addTailCommand(fullCmd)
+			}
+			return true
+		} else if args[1] == "del" && len(args) >= 4 {
+			executeVPP(args)
+			mac := args[2]
+			bdId := args[3]
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "l2fib add") && strings.Contains(cmd, mac) && strings.Contains(cmd, bdId) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+			return true
+		}
+	}
+
+	if args[0] == "l2" && args[1] == "rewrite" && len(args) >= 3 && args[2] == "entry" {
+		hasDel := false
+		for _, arg := range args {
+			if arg == "del" {
+				hasDel = true
+				break
+			}
+		}
+		executeVPP(args)
+		if hasDel {
+			var index string
+			for i, arg := range args {
+				if arg == "index" && i+1 < len(args) {
+					index = args[i+1]
+					break
+				}
+			}
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "l2 rewrite entry") && strings.Contains(cmd, "index "+index) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+		} else {
+			addTailCommand(fullCmd)
+		}
+		return true
+	}
+
+	if args[0] == "set" && args[1] == "interface" && args[2] == "l2" {
+		if len(args) >= 4 && args[3] == "xconnect" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+		if len(args) >= 4 && args[3] == "xcrw" {
+			hasDel := false
+			for _, arg := range args {
+				if arg == "del" {
+					hasDel = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasDel {
+				var ifaceName string
+				if len(args) >= 5 {
+					ifaceName = args[4]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "set interface l2 xcrw") && strings.Contains(cmd, ifaceName) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+		if len(args) >= 4 && args[3] == "rewrite" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+		if len(args) >= 4 && args[3] == "tag-rewrite" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+		if len(args) >= 4 && args[3] == "pbb-tag-rewrite" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+	}
+
+	if args[0] == "set" && args[1] == "bridge-domain" && len(args) >= 4 && args[3] == "arp" {
+		if len(args) >= 5 && args[4] == "entry" {
+			hasDel := false
+			hasDelAll := false
+			for _, arg := range args {
+				if arg == "del" {
+					hasDel = true
+				}
+				if arg == "del-all" {
+					hasDelAll = true
+				}
+			}
+			executeVPP(args)
+			if hasDelAll {
+				bdId := args[2]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "set bridge-domain arp entry") && strings.Contains(cmd, bdId) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else if hasDel {
+				bdId := args[2]
+				var ipAddr string
+				if len(args) >= 6 {
+					ipAddr = args[5]
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "set bridge-domain arp entry") && strings.Contains(cmd, bdId) && strings.Contains(cmd, ipAddr) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+	}
+
+	if args[0] == "set" && args[1] == "l2fib" && len(args) >= 3 && args[2] == "scan-delay" {
+		executeVPP(args)
+		for cmd := range pendingTailCommands {
+			if strings.HasPrefix(cmd, "set l2fib scan-delay") {
+				delete(pendingTailCommands, cmd)
+			}
+		}
+		addTailCommand(fullCmd)
+		return true
+	}
+
+	if args[0] == "clear" && args[1] == "l2fib" {
+		executeVPP(args)
+		return true
+	}
+
+	if args[0] == "show" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func handleIkev2Command(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "ikev2" {
+		if args[1] == "profile" && len(args) >= 3 {
+			if args[2] == "add" && len(args) >= 4 {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" && len(args) >= 4 {
+				executeVPP(args)
+				profileId := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ikev2 profile") && strings.Contains(cmd, profileId) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				return true
+			} else if args[2] == "set" && len(args) >= 4 {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+
+		if args[1] == "set" && len(args) >= 3 {
+			if args[2] == "liveness" {
+				executeVPP(args)
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ikev2 set liveness") {
+						delete(pendingTailCommands, cmd)
+					}
+				}
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "logging" && len(args) >= 4 && args[3] == "level" {
+				executeVPP(args)
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ikev2 set logging level") {
+						delete(pendingTailCommands, cmd)
+					}
+				}
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "sleep" && len(args) >= 4 && args[3] == "interval" {
+				executeVPP(args)
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ikev2 set sleep interval") {
+						delete(pendingTailCommands, cmd)
+					}
+				}
+				addTailCommand(fullCmd)
+				return true
+			}
+		}
+
+		if args[1] == "dpd" && len(args) >= 3 && args[2] == "disable" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+
+		if args[1] == "initiate" {
+			executeVPP(args)
+			return true
+		}
+	}
+
+	if args[0] == "set" && args[1] == "ikev2" && len(args) >= 4 && args[2] == "local" && args[3] == "key" {
+		executeVPP(args)
+		for cmd := range pendingTailCommands {
+			if strings.HasPrefix(cmd, "set ikev2 local key") {
+				delete(pendingTailCommands, cmd)
+			}
+		}
+		addTailCommand(fullCmd)
+		return true
+	}
+
+	if args[0] == "show" && args[1] == "ikev2" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func handleIpipCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "create" && args[1] == "ipip" && len(args) >= 3 && args[2] == "tunnel" {
+		executeVPP(args)
+		addTailCommand(fullCmd)
+		return true
+	}
+
+	if args[0] == "create" && args[1] == "6rd" && len(args) >= 3 && args[2] == "tunnel" {
+		executeVPP(args)
+		addTailCommand(fullCmd)
+		return true
+	}
+
+	if args[0] == "delete" && args[1] == "ipip" && len(args) >= 3 && args[2] == "tunnel" {
+		executeVPP(args)
+		var swIfIndex string
+		for i, arg := range args {
+			if arg == "sw_if_index" && i+1 < len(args) {
+				swIfIndex = args[i+1]
+				break
+			}
+		}
+		for cmd := range pendingTailCommands {
+			if strings.HasPrefix(cmd, "create ipip tunnel") {
+				if swIfIndex != "" && strings.Contains(cmd, swIfIndex) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+		}
+		return true
+	}
+
+	if args[0] == "delete" && args[1] == "6rd" && len(args) >= 3 && args[2] == "tunnel" {
+		executeVPP(args)
+		var swIfIndex string
+		for i, arg := range args {
+			if arg == "sw_if_index" && i+1 < len(args) {
+				swIfIndex = args[i+1]
+				break
+			}
+		}
+		for cmd := range pendingTailCommands {
+			if strings.HasPrefix(cmd, "create 6rd tunnel") {
+				if swIfIndex != "" && strings.Contains(cmd, swIfIndex) {
+					delete(pendingTailCommands, cmd)
+					hasUnsavedChanges = true
+				}
+			}
+		}
+		return true
+	}
+
+	if args[0] == "show" && args[1] == "ipip" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func handleIpsecCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+
+	if args[0] == "ipsec" {
+		if args[1] == "itf" && len(args) >= 3 {
+			if args[2] == "create" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "delete" && len(args) >= 4 {
+				executeVPP(args)
+				ifaceName := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ipsec itf create") {
+						if strings.Contains(cmd, "instance") {
+							parts := strings.Fields(cmd)
+							for i, p := range parts {
+								if p == "instance" && i+1 < len(parts) {
+									if strings.Contains(ifaceName, parts[i+1]) {
+										delete(pendingTailCommands, cmd)
+										hasUnsavedChanges = true
+									}
+								}
+							}
+						}
+					}
+				}
+				return true
+			}
+		}
+
+		if args[1] == "sa" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" {
+				executeVPP(args)
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ipsec sa add") {
+						for i, arg := range args {
+							if i >= 3 {
+								if strings.Contains(cmd, arg) {
+									delete(pendingTailCommands, cmd)
+									hasUnsavedChanges = true
+									break
+								}
+							}
+						}
+					}
+				}
+				return true
+			} else if args[2] == "bind" || args[2] == "unbind" {
+				executeVPP(args)
+				if args[2] == "bind" {
+					addTailCommand(fullCmd)
+				} else {
+					for cmd := range pendingTailCommands {
+						if strings.HasPrefix(cmd, "ipsec sa bind") {
+							if len(args) >= 4 && strings.Contains(cmd, args[3]) {
+								delete(pendingTailCommands, cmd)
+								hasUnsavedChanges = true
+							}
+						}
+					}
+				}
+				return true
+			}
+		}
+
+		if args[1] == "spd" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" && len(args) >= 4 {
+				executeVPP(args)
+				spdId := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ipsec spd add") && strings.Contains(cmd, spdId) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+				return true
+			}
+		}
+
+		if args[1] == "policy" && len(args) >= 3 {
+			if args[2] == "add" {
+				executeVPP(args)
+				addTailCommand(fullCmd)
+				return true
+			} else if args[2] == "del" {
+				executeVPP(args)
+				var spdId, priority string
+				for i, arg := range args {
+					if arg == "spd" && i+1 < len(args) {
+						spdId = args[i+1]
+					}
+					if arg == "priority" && i+1 < len(args) {
+						priority = args[i+1]
+					}
+				}
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ipsec policy add") {
+						matchSpd := spdId == "" || strings.Contains(cmd, "spd "+spdId)
+						matchPri := priority == "" || strings.Contains(cmd, "priority "+priority)
+						if matchSpd && matchPri {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+				return true
+			}
+		}
+
+		if args[1] == "tunnel" && len(args) >= 3 && args[2] == "protect" {
+			hasAdd := false
+			hasDel := false
+			for _, arg := range args {
+				if arg == "add" {
+					hasAdd = true
+				}
+				if arg == "del" {
+					hasDel = true
+				}
+			}
+			executeVPP(args)
+			if hasAdd {
+				addTailCommand(fullCmd)
+			} else if hasDel && len(args) >= 4 {
+				ifaceName := args[3]
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "ipsec tunnel protect") && strings.Contains(cmd, ifaceName) {
+						delete(pendingTailCommands, cmd)
+						hasUnsavedChanges = true
+					}
+				}
+			}
+			return true
+		}
+
+		if args[1] == "select" && len(args) >= 3 && args[2] == "backend" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+	}
+
+	if args[0] == "set" {
+		if args[1] == "interface" && len(args) >= 4 && args[2] == "ipsec" && args[3] == "spd" {
+			executeVPP(args)
+			addTailCommand(fullCmd)
+			return true
+		}
+		if args[1] == "ipsec" && len(args) >= 4 && args[2] == "async" && args[3] == "mode" {
+			executeVPP(args)
+			for cmd := range pendingTailCommands {
+				if strings.HasPrefix(cmd, "set ipsec async mode") {
+					delete(pendingTailCommands, cmd)
+				}
+			}
+			addTailCommand(fullCmd)
+			return true
+		}
+	}
+
+	if args[0] == "show" && args[1] == "ipsec" {
+		executeVPP(args)
+		return true
+	}
+
+	if args[0] == "clear" && args[1] == "ipsec" {
+		executeVPP(args)
+		return true
+	}
+
+	executeVPP(args)
+	return true
+}
+
+func handleGreCommand(args []string) bool {
+	if len(args) < 2 {
+		executeVPP(args)
+		return true
+	}
+	fullCmd := strings.Join(args, " ")
+	if args[0] == "create" && args[1] == "gre" {
+		if len(args) >= 3 && args[2] == "tunnel" {
+			hasDel := false
+			for _, arg := range args {
+				if arg == "del" {
+					hasDel = true
+					break
+				}
+			}
+			executeVPP(args)
+			if hasDel {
+				for cmd := range pendingTailCommands {
+					if strings.HasPrefix(cmd, "create gre tunnel") {
+						srcMatch := false
+						dstMatch := false
+						for i, arg := range args {
+							if arg == "src" && i+1 < len(args) {
+								if strings.Contains(cmd, "src "+args[i+1]) {
+									srcMatch = true
+								}
+							}
+							if arg == "dst" && i+1 < len(args) {
+								if strings.Contains(cmd, "dst "+args[i+1]) {
+									dstMatch = true
+								}
+							}
+						}
+						if srcMatch && dstMatch {
+							delete(pendingTailCommands, cmd)
+							hasUnsavedChanges = true
+						}
+					}
+				}
+			} else {
+				addTailCommand(fullCmd)
+			}
+			return true
+		}
+	}
+	if args[0] == "show" && args[1] == "gre" {
+		executeVPP(args)
 		return true
 	}
 	executeVPP(args)
