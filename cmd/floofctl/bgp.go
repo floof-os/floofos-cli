@@ -1400,3 +1400,29 @@ func isBGPConfigured() bool {
 	return bgpConfig.Global.ASN > 0 || bgpConfig.Global.RouterID != "" ||
 		len(bgpConfig.Templates) > 0 || len(bgpConfig.Peers) > 0
 }
+
+func hasBGPPeersReady() bool {
+	if bgpConfig == nil {
+		return false
+	}
+	if bgpConfig.Global.ASN == 0 || bgpConfig.Global.RouterID == "" {
+		return false
+	}
+	if len(bgpConfig.Peers) == 0 {
+		return false
+	}
+	for _, peer := range bgpConfig.Peers {
+		if len(peer.Neighbors) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func resetBGPConfig() {
+	bgpConfig = &BGPConfig{
+		Global:    BGPGlobal{},
+		Templates: make(map[string]*BGPPeer),
+		Peers:     make(map[string]*BGPPeer),
+	}
+}

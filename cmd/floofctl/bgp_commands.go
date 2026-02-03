@@ -1462,31 +1462,52 @@ func handleDeleteBGP(args []string) bool {
 	switch args[0] {
 	case "peer":
 		if len(args) < 2 {
-			fmt.Println("Usage: delete bgp peer <name>")
+			fmt.Println("Usage: delete bgp peer <name> [option]")
 			return true
 		}
 		peerName := args[1]
-		if bgpConfig.Peers != nil {
+		if bgpConfig.Peers == nil || bgpConfig.Peers[peerName] == nil {
+			fmt.Printf("BGP peer '%s' not found\n", peerName)
+			return true
+		}
+
+		if len(args) == 2 {
 			delete(bgpConfig.Peers, peerName)
 			hasUnsavedChanges = true
 			saveBGPState()
 			fmt.Printf("BGP peer '%s' deleted\n", peerName)
+			return true
 		}
-		return true
 
-	case "policy":
+		return handleDeleteBGPPeerOption(peerName, args[2:])
+
+	case "template", "policy":
 		if len(args) < 2 {
-			fmt.Println("Usage: delete bgp policy <name>")
+			fmt.Println("Usage: delete bgp policy <name> [option]")
 			return true
 		}
 		policyName := args[1]
-		if bgpConfig.Templates != nil {
+		if bgpConfig.Templates == nil || bgpConfig.Templates[policyName] == nil {
+			fmt.Printf("BGP policy '%s' not found\n", policyName)
+			return true
+		}
+
+		if len(args) == 2 {
 			delete(bgpConfig.Templates, policyName)
 			hasUnsavedChanges = true
 			saveBGPState()
 			fmt.Printf("BGP policy '%s' deleted\n", policyName)
+			return true
 		}
-		return true
+
+		return handleDeleteBGPPolicyOption(policyName, args[2:])
+
+	case "system":
+		if len(args) < 2 {
+			fmt.Println("Usage: delete bgp system <kernel|optimizer> [option]")
+			return true
+		}
+		return handleDeleteBGPSystem(args[1:])
 
 	case "prefixes":
 		if len(args) < 2 {
@@ -1567,9 +1588,597 @@ func handleDeleteBGP(args []string) bool {
 		hasUnsavedChanges = true
 		saveBGPState()
 		return true
+
+	case "asn":
+		bgpConfig.Global.ASN = 0
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP ASN deleted")
+		return true
+
+	case "router-id":
+		bgpConfig.Global.RouterID = ""
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP router-id deleted")
+		return true
+
+	case "rtr-server":
+		bgpConfig.Global.RTRServer = ""
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP rtr-server deleted")
+		return true
+
+	case "irr-server":
+		bgpConfig.Global.IRRServer = ""
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP irr-server deleted")
+		return true
+
+	case "source4":
+		bgpConfig.Global.Source4 = ""
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP source4 deleted")
+		return true
+
+	case "source6":
+		bgpConfig.Global.Source6 = ""
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Println("BGP source6 deleted")
+		return true
 	}
 
 	fmt.Printf("Unknown delete bgp command: %s\n", args[0])
+	return true
+}
+
+func handleDeleteBGPPeerOption(peerName string, args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+
+	peer := bgpConfig.Peers[peerName]
+	option := args[0]
+
+	switch option {
+	case "neighbor":
+		if len(args) < 2 {
+			peer.Neighbors = nil
+		} else {
+			removeFromList(&peer.Neighbors, args[1])
+		}
+	case "remote-as", "asn":
+		peer.ASN = 0
+	case "description":
+		peer.Description = ""
+	case "password":
+		peer.Password = ""
+	case "local-pref":
+		peer.LocalPref = 0
+	case "local-pref4":
+		peer.LocalPref4 = 0
+	case "local-pref6":
+		peer.LocalPref6 = 0
+	case "prepends":
+		peer.Prepends = 0
+	case "multihop":
+		peer.Multihop = nil
+	case "passive":
+		peer.Passive = nil
+	case "bfd":
+		peer.BFD = nil
+	case "disabled":
+		peer.Disabled = nil
+	case "filter-rpki":
+		peer.FilterRPKI = nil
+	case "filter-irr":
+		peer.FilterIRR = nil
+	case "filter-bogon-routes":
+		peer.FilterBogonRoutes = nil
+	case "filter-bogon-asns":
+		peer.FilterBogonASNs = nil
+	case "filter-transit-asns":
+		peer.FilterTransitASNs = nil
+	case "announce":
+		if len(args) < 2 {
+			peer.Announce = nil
+		} else {
+			removeFromList(&peer.Announce, args[1])
+		}
+	case "dont-announce":
+		if len(args) < 2 {
+			peer.DontAnnounce = nil
+		} else {
+			removeFromList(&peer.DontAnnounce, args[1])
+		}
+	case "only-announce":
+		if len(args) < 2 {
+			peer.OnlyAnnounce = nil
+		} else {
+			removeFromList(&peer.OnlyAnnounce, args[1])
+		}
+	case "add-on-import":
+		if len(args) < 2 {
+			peer.AddOnImport = nil
+		} else {
+			removeFromList(&peer.AddOnImport, args[1])
+		}
+	case "add-on-export":
+		if len(args) < 2 {
+			peer.AddOnExport = nil
+		} else {
+			removeFromList(&peer.AddOnExport, args[1])
+		}
+	case "remove-communities":
+		if len(args) < 2 {
+			peer.RemoveCommunities = nil
+		} else {
+			removeFromList(&peer.RemoveCommunities, args[1])
+		}
+	case "import-limit4":
+		peer.ImportLimit4 = 0
+	case "import-limit6":
+		peer.ImportLimit6 = 0
+	case "import-limit-violation":
+		peer.ImportLimitViolation = ""
+	case "receive-limit4":
+		peer.ReceiveLimit4 = 0
+	case "receive-limit6":
+		peer.ReceiveLimit6 = 0
+	case "receive-limit-violation":
+		peer.ReceiveLimitViolation = ""
+	case "export-limit4":
+		peer.ExportLimit4 = 0
+	case "export-limit6":
+		peer.ExportLimit6 = 0
+	case "export-limit-violation":
+		peer.ExportLimitViolation = ""
+	case "auto-import-limits":
+		peer.AutoImportLimits = nil
+	case "template", "policy":
+		peer.Template = ""
+	case "as-set":
+		peer.ASSet = ""
+	case "as-set-members":
+		peer.ASSetMembers = nil
+	case "role":
+		peer.Role = ""
+	case "tags":
+		if len(args) < 2 {
+			peer.Tags = nil
+		} else {
+			removeFromList(&peer.Tags, args[1])
+		}
+	case "prefixes":
+		if len(args) < 2 {
+			peer.Prefixes = nil
+		} else {
+			removeFromList(&peer.Prefixes, args[1])
+		}
+	case "dont-receive":
+		if len(args) < 2 {
+			peer.DontReceive = nil
+		} else {
+			removeFromList(&peer.DontReceive, args[1])
+		}
+	case "only-receive":
+		if len(args) < 2 {
+			peer.OnlyReceive = nil
+		} else {
+			removeFromList(&peer.OnlyReceive, args[1])
+		}
+	case "transit-lock":
+		if len(args) < 2 {
+			peer.TransitLock = nil
+		} else {
+			removeFromList(&peer.TransitLock, args[1])
+		}
+	case "prepend-path":
+		peer.PrependPath = nil
+	case "default-local-pref":
+		peer.DefaultLocalPref = 0
+	case "direct":
+		peer.Direct = nil
+	case "listen4":
+		peer.Listen4 = ""
+	case "listen6":
+		peer.Listen6 = ""
+	case "local-port":
+		peer.LocalPort = 0
+	case "neighbor-port":
+		peer.NeighborPort = 0
+	case "allow-local-as":
+		peer.AllowLocalAS = nil
+	case "remove-private-asns":
+		peer.RemovePrivateASNs = nil
+	case "prefer-older-routes":
+		peer.PreferOlderRoutes = nil
+	case "announce-default":
+		peer.AnnounceDefault = nil
+	case "announce-originated":
+		peer.AnnounceOriginated = nil
+	case "announce-all":
+		peer.AnnounceAll = nil
+	case "next-hop-self":
+		peer.NextHopSelf = nil
+	case "next-hop-self-ebgp":
+		peer.NextHopSelfEBGP = nil
+	case "next-hop-self-ibgp":
+		peer.NextHopSelfIBGP = nil
+	case "clear-path":
+		peer.ClearPath = nil
+	case "import-next-hop":
+		peer.ImportNextHop = ""
+	case "export-next-hop":
+		peer.ExportNextHop = ""
+	case "set-local-pref":
+		peer.SetLocalPref = nil
+	case "remove-all-communities":
+		peer.RemoveAllCommunities = 0
+	case "prefix-communities":
+		peer.PrefixCommunities = nil
+	case "interpret-communities":
+		peer.InterpretCommunities = nil
+	case "allow-blackhole-community":
+		peer.AllowBlackholeCommunity = nil
+	case "blackhole-in":
+		peer.BlackholeIn = nil
+	case "blackhole-out":
+		peer.BlackholeOut = nil
+	case "as-prefs":
+		peer.ASPrefs = nil
+	case "community-prefs":
+		peer.CommunityPrefs = nil
+	case "filter-as-set":
+		peer.FilterASSet = nil
+	case "filter-blocklist":
+		peer.FilterBlocklist = nil
+	case "filter-prefix-length":
+		peer.FilterPrefixLength = nil
+	case "filter-max-prefix":
+		peer.FilterMaxPrefix = nil
+	case "filter-never-via-route-servers":
+		peer.FilterNeverViaRouteServers = nil
+	case "filter-aspa":
+		peer.FilterASPA = nil
+	case "strict-rpki":
+		peer.StrictRPKI = nil
+	case "irr-accept-child-prefixes":
+		peer.IRRAcceptChildPrefixes = nil
+	case "auto-as-set":
+		peer.AutoASSet = nil
+	case "auto-as-set-members":
+		peer.AutoASSetMembers = nil
+	case "enforce-first-as":
+		peer.EnforceFirstAS = nil
+	case "enforce-peer-nexthop":
+		peer.EnforcePeerNexthop = nil
+	case "force-peer-nexthop":
+		peer.ForcePeerNexthop = nil
+	case "ttl-security":
+		peer.TTLSecurity = nil
+	case "rr-client":
+		peer.RRClient = nil
+	case "rs-client":
+		peer.RSClient = nil
+	case "confederation-member":
+		peer.ConfederationMember = nil
+	case "require-roles":
+		peer.RequireRoles = nil
+	case "add-path-tx":
+		peer.AddPathTX = nil
+	case "add-path-rx":
+		peer.AddPathRX = nil
+	case "honor-graceful-shutdown":
+		peer.HonorGracefulShutdown = nil
+	case "mp-unicast-46":
+		peer.MPUnicast46 = nil
+	case "advertise-hostname":
+		peer.AdvertiseHostname = nil
+	case "disable-after-error":
+		peer.DisableAfterError = nil
+	case "session-global":
+		peer.SessionGlobal = ""
+	case "pre-import-filter":
+		peer.PreImportFilter = ""
+	case "post-import-filter":
+		peer.PostImportFilter = ""
+	case "pre-import-accept":
+		peer.PreImportAccept = ""
+	case "pre-export":
+		peer.PreExport = ""
+	case "pre-export-final":
+		peer.PreExportFinal = ""
+	default:
+		fmt.Printf("Unknown peer option: %s\n", option)
+		return true
+	}
+
+	hasUnsavedChanges = true
+	saveBGPState()
+	fmt.Printf("BGP peer '%s' option '%s' deleted\n", peerName, option)
+	return true
+}
+
+func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+
+	policy := bgpConfig.Templates[policyName]
+	option := args[0]
+
+	switch option {
+	case "local-pref":
+		policy.LocalPref = 0
+	case "prepends":
+		policy.Prepends = 0
+	case "multihop":
+		policy.Multihop = nil
+	case "passive":
+		policy.Passive = nil
+	case "bfd":
+		policy.BFD = nil
+	case "filter-rpki":
+		policy.FilterRPKI = nil
+	case "filter-irr":
+		policy.FilterIRR = nil
+	case "filter-bogon-routes":
+		policy.FilterBogonRoutes = nil
+	case "filter-bogon-asns":
+		policy.FilterBogonASNs = nil
+	case "filter-transit-asns":
+		policy.FilterTransitASNs = nil
+	case "announce":
+		if len(args) < 2 {
+			policy.Announce = nil
+		} else {
+			removeFromList(&policy.Announce, args[1])
+		}
+	case "dont-announce":
+		if len(args) < 2 {
+			policy.DontAnnounce = nil
+		} else {
+			removeFromList(&policy.DontAnnounce, args[1])
+		}
+	case "add-on-import":
+		if len(args) < 2 {
+			policy.AddOnImport = nil
+		} else {
+			removeFromList(&policy.AddOnImport, args[1])
+		}
+	case "add-on-export":
+		if len(args) < 2 {
+			policy.AddOnExport = nil
+		} else {
+			removeFromList(&policy.AddOnExport, args[1])
+		}
+	case "only-announce":
+		if len(args) < 2 {
+			policy.OnlyAnnounce = nil
+		} else {
+			removeFromList(&policy.OnlyAnnounce, args[1])
+		}
+	case "dont-receive":
+		if len(args) < 2 {
+			policy.DontReceive = nil
+		} else {
+			removeFromList(&policy.DontReceive, args[1])
+		}
+	case "only-receive":
+		if len(args) < 2 {
+			policy.OnlyReceive = nil
+		} else {
+			removeFromList(&policy.OnlyReceive, args[1])
+		}
+	case "import-limit4":
+		policy.ImportLimit4 = 0
+	case "import-limit6":
+		policy.ImportLimit6 = 0
+	case "import-limit-violation":
+		policy.ImportLimitViolation = ""
+	case "receive-limit4":
+		policy.ReceiveLimit4 = 0
+	case "receive-limit6":
+		policy.ReceiveLimit6 = 0
+	case "receive-limit-violation":
+		policy.ReceiveLimitViolation = ""
+	case "export-limit4":
+		policy.ExportLimit4 = 0
+	case "export-limit6":
+		policy.ExportLimit6 = 0
+	case "export-limit-violation":
+		policy.ExportLimitViolation = ""
+	case "auto-import-limits":
+		policy.AutoImportLimits = nil
+	case "local-pref4":
+		policy.LocalPref4 = 0
+	case "local-pref6":
+		policy.LocalPref6 = 0
+	case "default-local-pref":
+		policy.DefaultLocalPref = 0
+	case "prepend-path":
+		policy.PrependPath = nil
+	case "clear-path":
+		policy.ClearPath = nil
+	case "transit-lock":
+		policy.TransitLock = nil
+	case "direct":
+		policy.Direct = nil
+	case "session-global":
+		policy.SessionGlobal = ""
+	case "allow-local-as":
+		policy.AllowLocalAS = nil
+	case "remove-private-asns":
+		policy.RemovePrivateASNs = nil
+	case "prefer-older-routes":
+		policy.PreferOlderRoutes = nil
+	case "announce-default":
+		policy.AnnounceDefault = nil
+	case "announce-originated":
+		policy.AnnounceOriginated = nil
+	case "announce-all":
+		policy.AnnounceAll = nil
+	case "next-hop-self":
+		policy.NextHopSelf = nil
+	case "next-hop-self-ebgp":
+		policy.NextHopSelfEBGP = nil
+	case "next-hop-self-ibgp":
+		policy.NextHopSelfIBGP = nil
+	case "import-next-hop":
+		policy.ImportNextHop = ""
+	case "export-next-hop":
+		policy.ExportNextHop = ""
+	case "set-local-pref":
+		policy.SetLocalPref = nil
+	case "remove-all-communities":
+		policy.RemoveAllCommunities = 0
+	case "remove-communities":
+		if len(args) < 2 {
+			policy.RemoveCommunities = nil
+		} else {
+			removeFromList(&policy.RemoveCommunities, args[1])
+		}
+	case "prefix-communities":
+		policy.PrefixCommunities = nil
+	case "interpret-communities":
+		policy.InterpretCommunities = nil
+	case "allow-blackhole-community":
+		policy.AllowBlackholeCommunity = nil
+	case "blackhole-in":
+		policy.BlackholeIn = nil
+	case "blackhole-out":
+		policy.BlackholeOut = nil
+	case "as-prefs":
+		policy.ASPrefs = nil
+	case "community-prefs":
+		policy.CommunityPrefs = nil
+	case "filter-as-set":
+		policy.FilterASSet = nil
+	case "filter-blocklist":
+		policy.FilterBlocklist = nil
+	case "filter-prefix-length":
+		policy.FilterPrefixLength = nil
+	case "filter-max-prefix":
+		policy.FilterMaxPrefix = nil
+	case "filter-never-via-route-servers":
+		policy.FilterNeverViaRouteServers = nil
+	case "filter-aspa":
+		policy.FilterASPA = nil
+	case "strict-rpki":
+		policy.StrictRPKI = nil
+	case "irr-accept-child-prefixes":
+		policy.IRRAcceptChildPrefixes = nil
+	case "auto-as-set":
+		policy.AutoASSet = nil
+	case "auto-as-set-members":
+		policy.AutoASSetMembers = nil
+	case "enforce-first-as":
+		policy.EnforceFirstAS = nil
+	case "enforce-peer-nexthop":
+		policy.EnforcePeerNexthop = nil
+	case "force-peer-nexthop":
+		policy.ForcePeerNexthop = nil
+	case "ttl-security":
+		policy.TTLSecurity = nil
+	case "rr-client":
+		policy.RRClient = nil
+	case "rs-client":
+		policy.RSClient = nil
+	case "confederation-member":
+		policy.ConfederationMember = nil
+	case "require-roles":
+		policy.RequireRoles = nil
+	case "add-path-tx":
+		policy.AddPathTX = nil
+	case "add-path-rx":
+		policy.AddPathRX = nil
+	case "honor-graceful-shutdown":
+		policy.HonorGracefulShutdown = nil
+	case "mp-unicast-46":
+		policy.MPUnicast46 = nil
+	case "advertise-hostname":
+		policy.AdvertiseHostname = nil
+	case "disable-after-error":
+		policy.DisableAfterError = nil
+	case "pre-import-filter":
+		policy.PreImportFilter = ""
+	case "post-import-filter":
+		policy.PostImportFilter = ""
+	case "pre-import-accept":
+		policy.PreImportAccept = ""
+	case "pre-export":
+		policy.PreExport = ""
+	case "pre-export-final":
+		policy.PreExportFinal = ""
+	default:
+		fmt.Printf("Unknown policy option: %s\n", option)
+		return true
+	}
+
+	hasUnsavedChanges = true
+	saveBGPState()
+	fmt.Printf("BGP policy '%s' option '%s' deleted\n", policyName, option)
+	return true
+}
+
+func handleDeleteBGPSystem(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+
+	switch args[0] {
+	case "kernel":
+		if len(args) == 1 {
+			bgpConfig.Global.Kernel = nil
+			fmt.Println("BGP kernel config deleted")
+		} else if bgpConfig.Global.Kernel != nil {
+			switch args[1] {
+			case "learn":
+				bgpConfig.Global.Kernel.Learn = nil
+			case "export":
+				bgpConfig.Global.Kernel.Export = nil
+			case "table":
+				bgpConfig.Global.Kernel.Table = 0
+			case "scan-time":
+				bgpConfig.Global.Kernel.ScanTime = 0
+			case "reject-connected":
+				bgpConfig.Global.Kernel.RejectConnected = nil
+			default:
+				fmt.Printf("Unknown kernel option: %s\n", args[1])
+				return true
+			}
+			fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
+		}
+	case "optimizer":
+		if len(args) == 1 {
+			bgpConfig.Global.Optimizer = nil
+			fmt.Println("BGP optimizer config deleted")
+		} else if bgpConfig.Global.Optimizer != nil {
+			switch args[1] {
+			case "targets":
+				bgpConfig.Global.Optimizer.Targets = nil
+			case "latency-threshold":
+				bgpConfig.Global.Optimizer.LatencyThreshold = 0
+			case "modifier":
+				bgpConfig.Global.Optimizer.Modifier = 0
+			default:
+				fmt.Printf("Unknown optimizer option: %s\n", args[1])
+				return true
+			}
+			fmt.Printf("BGP optimizer option '%s' deleted\n", args[1])
+		}
+	default:
+		fmt.Printf("Unknown system option: %s\n", args[0])
+		return true
+	}
+
+	hasUnsavedChanges = true
+	saveBGPState()
 	return true
 }
 
@@ -2632,6 +3241,7 @@ func showBGPPeerRouteHelp(args []string) {
 
 func showBGPRouteHelp(args []string) {
 	if len(args) == 0 {
+		fmt.Println("Possible completions:")
 		fmt.Println("  allow-local-as              Should routes originated by the local ASN be accepted?")
 		fmt.Println("  announce-all                Should all routes be exported to this peer?")
 		fmt.Println("  announce-default            Should a default route be exported to this peer?")
@@ -2639,6 +3249,8 @@ func showBGPRouteHelp(args []string) {
 		fmt.Println("  as-prefs <ASN> <INT>        Map of ASN to import local pref")
 		fmt.Println("  clear-path                  Remove all ASNs from path (before prepends)")
 		fmt.Println("  default-local-pref <INT>    Default value for local preference")
+		fmt.Println("  export-next-hop <IP>        Rewrite BGP next hop before announcing (peer-only)")
+		fmt.Println("  import-next-hop <IP>        Rewrite BGP next hop before importing (peer-only)")
 		fmt.Println("  local-pref <INT>            BGP local preference")
 		fmt.Println("  local-pref4 <INT>           IPv4 BGP local preference")
 		fmt.Println("  local-pref6 <INT>           IPv6 BGP local preference")
@@ -2649,6 +3261,7 @@ func showBGPRouteHelp(args []string) {
 		fmt.Println("  prepend-path <ASN>          List of ASNs to prepend")
 		fmt.Println("  prepends <INT>              Number of times to prepend local AS on export")
 		fmt.Println("  remove-private-asns         Should private ASNs be removed from path?")
+		fmt.Println("  set-local-pref              Should an explicit local pref be set? (peer-only)")
 		fmt.Println("  transit-lock <STR>          Reject routes not transited by an AS in this list")
 		return
 	}
@@ -2658,7 +3271,8 @@ func showBGPRouteHelp(args []string) {
 		fmt.Println("  <0-65535>                   Local preference value")
 	case "allow-local-as", "remove-private-asns", "prefer-older-routes",
 		"announce-default", "announce-originated", "announce-all",
-		"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp", "clear-path":
+		"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+		"clear-path", "set-local-pref":
 		fmt.Println("Possible completions:")
 		fmt.Println("  <cr>")
 	case "prepends":
@@ -2678,6 +3292,9 @@ func showBGPRouteHelp(args []string) {
 			fmt.Println("Possible completions:")
 			fmt.Println("  <0-65535>                   Local preference value")
 		}
+	case "import-next-hop", "export-next-hop":
+		fmt.Println("Possible completions:")
+		fmt.Println("  <IP>                        IP address for next-hop rewrite")
 	}
 }
 

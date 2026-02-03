@@ -495,15 +495,20 @@ var completionTree = map[string][]string{
 		"commit",
 		"today",
 	},
-	"show protocol": {
-		"bgp",
-	},
-	"show protocol bgp": {
+	"show bgp": {
 		"summary",
+		"peer",
+		"neighbor",
 		"logging",
 	},
-	"show protocol bgp logging": {
+	"show bgp logging": {
 		"last",
+	},
+	"show bgp peer": {
+		"<peer-name>",
+	},
+	"show bgp neighbor": {
+		"<ip-address>",
 	},
 	"show traffic": {
 		"interface",
@@ -773,8 +778,15 @@ var completionTree = map[string][]string{
 	"delete bgp": {
 		"peer",
 		"policy",
+		"system",
+		"asn",
+		"router-id",
 		"prefixes",
 		"local-communities",
+		"rtr-server",
+		"irr-server",
+		"source4",
+		"source6",
 		"accept-default",
 		"default-route",
 		"merge-paths",
@@ -785,6 +797,16 @@ var completionTree = map[string][]string{
 		"no-announce",
 		"no-accept",
 		"stun",
+	},
+	"delete bgp peer": {
+		"<peer-name>",
+	},
+	"delete bgp policy": {
+		"<policy-name>",
+	},
+	"delete bgp system": {
+		"kernel",
+		"optimizer",
 	},
 	"set security": {
 		"firewall",
@@ -1096,14 +1118,16 @@ func main() {
 	}()
 
 	if cliSession != "1" {
+		floofVersion := "FloofOS-1.0"
+		if versionData, err := os.ReadFile("/etc/floofos-version"); err == nil {
+			floofVersion = strings.TrimSpace(string(versionData))
+		}
+
 		fmt.Println("   ______          ___ ____  ____")
 		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
 		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
 		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
-		fmt.Println()
-		fmt.Println("Network Operating System")
-		fmt.Println("Copyright (c) 2026 | https://floofos.io")
-		fmt.Println()
+		fmt.Printf("--- %s | https://floofos.io\n", floofVersion)
 
 		if loginUser == "" {
 			loginUser = os.Getenv("USER")
@@ -1140,8 +1164,6 @@ func main() {
 
 		fmt.Printf("Welcome %s (%s)\n", loginUser, loginMethod)
 		fmt.Printf("Sessions: %s active | Last login: %s\n", activeSessions, lastLogin)
-		fmt.Println()
-		fmt.Println("Type '?' for available commands")
 		fmt.Println()
 	}
 
@@ -1348,16 +1370,38 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
-	if len(args) >= 3 && args[0] == "show" && args[1] == "protocol" && args[2] == "bgp" {
-		if len(args) >= 4 && args[3] == "logging" {
-			showBGPLog(args[4:])
+	if len(args) >= 2 && args[0] == "show" && args[1] == "bgp" {
+		if len(args) == 2 {
+			showBGPSummary()
 			return false
 		}
-		if len(args) >= 4 && args[3] == "summary" {
-			executePathvector([]string{"bgp", "summary"})
+		if len(args) >= 3 && args[2] == "summary" {
+			showBGPSummary()
 			return false
 		}
-		executePathvector([]string{"bgp"})
+		if len(args) >= 3 && args[2] == "logging" {
+			showBGPLog(args[3:])
+			return false
+		}
+		if len(args) >= 4 && args[2] == "peer" {
+			peerName := args[3]
+			if len(args) >= 5 && args[4] == "summary" {
+				showBGPPeerDetail(peerName)
+				return false
+			}
+			showBGPPeer(peerName)
+			return false
+		}
+		if len(args) >= 4 && args[2] == "neighbor" {
+			neighborIP := args[3]
+			if len(args) >= 5 && args[4] == "summary" {
+				showBGPNeighborDetail(neighborIP)
+				return false
+			}
+			showBGPNeighbor(neighborIP)
+			return false
+		}
+		showBGPSummary()
 		return false
 	}
 
@@ -1509,6 +1553,289 @@ func completer(line string) []string {
 		if len(policyNames) > 0 {
 			candidates = append(policyNames, "<policy-name>")
 		}
+	}
+
+	if len(words) >= 4 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" {
+		peerOptions := []string{
+			"remote-as", "neighbor", "description", "policy", "tags", "shutdown",
+			"session", "route", "filter", "community", "capability", "limit",
+			"security", "role", "hook", "prefixes", "as-set",
+		}
+		candidates = peerOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 4 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" {
+		policyOptions := []string{
+			"route", "filter", "community", "capability", "limit",
+			"security", "role", "hook", "session",
+		}
+		candidates = policyOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 4 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
+		peerDeleteOptions := []string{
+			"remote-as", "neighbor", "description", "policy", "password", "tags", "disabled",
+			"listen4", "listen6", "local-port", "neighbor-port", "multihop", "passive", "direct", "bfd", "session-global",
+			"local-pref", "local-pref4", "local-pref6", "default-local-pref",
+			"prepends", "prepend-path", "clear-path", "transit-lock",
+			"announce", "dont-announce", "only-announce", "prefixes",
+			"announce-default", "announce-originated", "announce-all",
+			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+			"import-next-hop", "export-next-hop", "set-local-pref",
+			"add-on-import", "add-on-export", "remove-private-asns", "prefer-older-routes",
+			"filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
+			"filter-transit-asns", "filter-as-set", "filter-blocklist", "filter-prefix-length",
+			"filter-max-prefix", "filter-never-via-route-servers", "filter-aspa",
+			"strict-rpki", "irr-accept-child-prefixes",
+			"dont-receive", "only-receive",
+			"remove-communities", "remove-all-communities", "prefix-communities",
+			"interpret-communities", "allow-blackhole-community", "blackhole-in", "blackhole-out",
+			"as-prefs", "community-prefs",
+			"import-limit4", "import-limit6", "import-limit-violation",
+			"receive-limit4", "receive-limit6", "receive-limit-violation",
+			"export-limit4", "export-limit6", "export-limit-violation",
+			"auto-import-limits",
+			"allow-local-as", "add-path-tx", "add-path-rx", "mp-unicast-46",
+			"advertise-hostname", "disable-after-error", "honor-graceful-shutdown",
+			"auto-as-set", "auto-as-set-members",
+			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
+			"rr-client", "rs-client", "confederation-member", "require-roles", "role",
+			"as-set", "as-set-members",
+			"pre-import-filter", "post-import-filter", "pre-import-accept", "pre-export", "pre-export-final",
+		}
+		candidates = peerDeleteOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 4 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
+		policyDeleteOptions := []string{
+			"multihop", "passive", "direct", "bfd", "session-global",
+			"local-pref", "local-pref4", "local-pref6", "default-local-pref",
+			"prepends", "prepend-path", "clear-path", "transit-lock",
+			"announce", "dont-announce", "only-announce",
+			"announce-default", "announce-originated", "announce-all",
+			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+			"import-next-hop", "export-next-hop", "set-local-pref",
+			"add-on-import", "add-on-export", "remove-private-asns", "prefer-older-routes",
+			"filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
+			"filter-transit-asns", "filter-as-set", "filter-blocklist", "filter-prefix-length",
+			"filter-max-prefix", "filter-never-via-route-servers", "filter-aspa",
+			"strict-rpki", "irr-accept-child-prefixes",
+			"dont-receive", "only-receive",
+			"remove-communities", "remove-all-communities", "prefix-communities",
+			"interpret-communities", "allow-blackhole-community", "blackhole-in", "blackhole-out",
+			"as-prefs", "community-prefs",
+			"import-limit4", "import-limit6", "import-limit-violation",
+			"receive-limit4", "receive-limit6", "receive-limit-violation",
+			"export-limit4", "export-limit6", "export-limit-violation",
+			"auto-import-limits",
+			"allow-local-as", "add-path-tx", "add-path-rx", "mp-unicast-46",
+			"advertise-hostname", "disable-after-error", "honor-graceful-shutdown",
+			"auto-as-set", "auto-as-set-members",
+			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
+			"rr-client", "rs-client", "confederation-member", "require-roles",
+			"pre-import-filter", "post-import-filter", "pre-import-accept", "pre-export", "pre-export-final",
+		}
+		candidates = policyDeleteOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
+		sessionOptions := []string{
+			"bfd", "direct", "listen4", "listen6", "local-port",
+			"multihop", "neighbor-port", "passive", "password", "session-global",
+		}
+		candidates = sessionOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "route" {
+		routeOptions := []string{
+			"allow-local-as", "announce-all", "announce-default", "announce-originated",
+			"as-prefs", "clear-path", "default-local-pref",
+			"export-next-hop", "import-next-hop", "local-pref", "local-pref4", "local-pref6",
+			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+			"prefer-older-routes", "prepend-path", "prepends",
+			"remove-private-asns", "set-local-pref", "transit-lock",
+		}
+		candidates = routeOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "filter" {
+		filterOptions := []string{
+			"as-set", "as-set-members", "dont-announce", "dont-receive",
+			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
+			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
+			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
+			"filter-transit-asns", "irr-accept-child-prefixes",
+			"only-announce", "only-receive", "prefixes", "strict-rpki",
+		}
+		candidates = filterOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "community" {
+		communityOptions := []string{
+			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
+			"blackhole-in", "blackhole-out", "community-prefs",
+			"interpret-communities", "prefix-communities",
+			"remove-all-communities", "remove-communities",
+		}
+		candidates = communityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "limit" {
+		limitOptions := []string{
+			"auto-as-set", "auto-as-set-members", "auto-import-limits",
+			"export-limit4", "export-limit6", "export-limit-violation",
+			"import-limit4", "import-limit6", "import-limit-violation",
+			"receive-limit4", "receive-limit6", "receive-limit-violation",
+		}
+		candidates = limitOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "capability" {
+		capabilityOptions := []string{
+			"add-path-rx", "add-path-tx", "advertise-hostname",
+			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
+		}
+		candidates = capabilityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "security" {
+		securityOptions := []string{
+			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
+		}
+		candidates = securityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "role" {
+		roleOptions := []string{
+			"confederation-member", "require-roles", "role",
+			"route-reflector", "route-server",
+		}
+		candidates = roleOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "hook" {
+		hookOptions := []string{
+			"post-import-filter", "pre-export", "pre-export-final",
+			"pre-import-accept", "pre-import-filter", "session-global",
+		}
+		candidates = hookOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "route" {
+		routeOptions := []string{
+			"allow-local-as", "announce-all", "announce-default", "announce-originated",
+			"as-prefs", "clear-path", "default-local-pref",
+			"local-pref", "local-pref4", "local-pref6",
+			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+			"prefer-older-routes", "prepend-path", "prepends",
+			"remove-private-asns", "transit-lock",
+		}
+		candidates = routeOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "filter" {
+		filterOptions := []string{
+			"as-set", "as-set-members", "dont-announce", "dont-receive",
+			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
+			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
+			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
+			"filter-transit-asns", "irr-accept-child-prefixes",
+			"only-announce", "only-receive", "prefixes", "strict-rpki",
+		}
+		candidates = filterOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "community" {
+		communityOptions := []string{
+			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
+			"blackhole-in", "blackhole-out", "community-prefs",
+			"interpret-communities", "prefix-communities",
+			"remove-all-communities", "remove-communities",
+		}
+		candidates = communityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "limit" {
+		limitOptions := []string{
+			"auto-as-set", "auto-as-set-members", "auto-import-limits",
+			"export-limit4", "export-limit6", "export-limit-violation",
+			"import-limit4", "import-limit6", "import-limit-violation",
+			"receive-limit4", "receive-limit6", "receive-limit-violation",
+		}
+		candidates = limitOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "capability" {
+		capabilityOptions := []string{
+			"add-path-rx", "add-path-tx", "advertise-hostname",
+			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
+		}
+		candidates = capabilityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "security" {
+		securityOptions := []string{
+			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
+		}
+		candidates = securityOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "role" {
+		roleOptions := []string{
+			"confederation-member", "require-roles", "role",
+			"route-reflector", "route-server",
+		}
+		candidates = roleOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "hook" {
+		hookOptions := []string{
+			"post-import-filter", "pre-export", "pre-export-final",
+			"pre-import-accept", "pre-import-filter", "session-global",
+		}
+		candidates = hookOptions
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
 	}
 
 	var matches []string
@@ -1673,11 +2000,38 @@ func processCommand(line string, liner *liner.State) bool {
 		return false
 	}
 
-	if len(args) >= 3 && args[0] == "show" && args[1] == "protocol" && args[2] == "bgp" {
-		if len(args) >= 4 && args[3] == "logging" {
+	if len(args) >= 2 && args[0] == "show" && args[1] == "bgp" {
+		if len(args) == 2 {
+			showBGPSummary()
 			return false
 		}
-		executePathvector(args[2:])
+		if len(args) >= 3 && args[2] == "summary" {
+			showBGPSummary()
+			return false
+		}
+		if len(args) >= 3 && args[2] == "logging" {
+			showBGPLog(args[3:])
+			return false
+		}
+		if len(args) >= 4 && args[2] == "peer" {
+			peerName := args[3]
+			if len(args) >= 5 && args[4] == "summary" {
+				showBGPPeerDetail(peerName)
+				return false
+			}
+			showBGPPeer(peerName)
+			return false
+		}
+		if len(args) >= 4 && args[2] == "neighbor" {
+			neighborIP := args[3]
+			if len(args) >= 5 && args[4] == "summary" {
+				showBGPNeighborDetail(neighborIP)
+				return false
+			}
+			showBGPNeighbor(neighborIP)
+			return false
+		}
+		showBGPSummary()
 		return false
 	}
 
@@ -2175,22 +2529,59 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "show" && args[1] == "protocol" {
+		if len(args) == 2 && args[0] == "show" && args[1] == "bgp" {
 			fmt.Println("Possible completions:")
-			fmt.Println("  bgp           BGP routing protocol")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "show" && args[1] == "protocol" && args[2] == "bgp" {
-			fmt.Println("  <cr>          BGP status")
+			fmt.Println("  <cr>          BGP peer summary")
+			fmt.Println("  summary       BGP peer summary")
+			fmt.Println("  peer          Show specific BGP peer")
+			fmt.Println("  neighbor      Show BGP neighbor by IP")
 			fmt.Println("  logging       BGP routing logs")
-			fmt.Println("  summary       BGP summary")
 			return
 		}
 
-		if len(args) == 4 && args[0] == "show" && args[1] == "protocol" && args[2] == "bgp" && args[3] == "logging" {
+		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
+			fmt.Println("Possible completions:")
+			peerNames := getBGPPeerNames()
+			if len(peerNames) > 0 {
+				for _, name := range peerNames {
+					fmt.Printf("  %s\n", name)
+				}
+			} else {
+				fmt.Println("  <peer-name>   Name of BGP peer")
+			}
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show peer status")
+			fmt.Println("  summary       Show detailed peer info from BIRD")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <ip-address>  IP address of BGP neighbor")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show neighbor status")
+			fmt.Println("  summary       Show detailed neighbor info from BIRD")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "logging" {
+			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show last 100 lines")
 			fmt.Println("  last          Show last N lines")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "summary" {
+			fmt.Println("Possible completions:")
+			fmt.Println("  <cr>          Show BGP peer summary")
 			return
 		}
 
@@ -3227,13 +3618,7 @@ func executeFloofOS(line string) {
 			commitComment = strings.Trim(args[2], "\"")
 		}
 
-		bgpValid, bgpErrors := validateBGPConfig()
-		if !bgpValid {
-			fmt.Println("Warning: BGP configuration incomplete, skipping pathvector generate:")
-			for _, err := range bgpErrors {
-				fmt.Printf("  - %s\n", err)
-			}
-		} else if isBGPConfigured() {
+		if isBGPConfigured() {
 			yamlContent, err := generatePathvectorYAML()
 			if err != nil {
 				fmt.Printf("Error: Failed to generate pathvector.yml: %v\n", err)
@@ -3244,14 +3629,30 @@ func executeFloofOS(line string) {
 				}
 				if err := os.WriteFile(pathvectorFile, []byte(yamlContent), 0644); err != nil {
 					fmt.Printf("Error: Failed to write pathvector.yml: %v\n", err)
-				} else {
-					pvCmd := exec.Command("bash", "-c", "pathvector generate")
-					pvOutput, pvErr := pvCmd.CombinedOutput()
-					if pvErr != nil {
-						fmt.Printf("Error: pathvector generate failed: %v\n", pvErr)
-						if len(pvOutput) > 0 {
-							fmt.Print(string(pvOutput))
-						}
+				}
+			}
+		}
+
+		if hasBGPPeersReady() {
+			pvCmd := exec.Command("bash", "-c", "pathvector generate 2>&1")
+			pvOutput, pvErr := pvCmd.CombinedOutput()
+			if pvErr != nil {
+				outputStr := string(pvOutput)
+				lines := strings.Split(outputStr, "\n")
+				var errorLines []string
+				for _, line := range lines {
+					if strings.Contains(line, "level=info") || strings.Contains(line, "level=debug") {
+						continue
+					}
+					if strings.TrimSpace(line) == "" {
+						continue
+					}
+					errorLines = append(errorLines, line)
+				}
+				if len(errorLines) > 0 {
+					fmt.Println("Warning: pathvector generate had issues:")
+					for _, errLine := range errorLines {
+						fmt.Printf("  %s\n", errLine)
 					}
 				}
 			}
@@ -3492,10 +3893,26 @@ func executeFloofOS(line string) {
 			showResource()
 		} else if len(args) >= 2 && args[1] == "users" {
 			showUsers()
-		} else if len(args) >= 4 && args[1] == "protocol" && args[2] == "bgp" && args[3] == "logging" {
-			showBGPLog(args[4:])
-		} else if len(args) >= 3 && args[1] == "protocol" && args[2] == "bgp" {
-			executePathvector(args[2:])
+		} else if len(args) >= 2 && args[1] == "bgp" {
+			if len(args) >= 3 && args[2] == "logging" {
+				showBGPLog(args[3:])
+			} else if len(args) >= 4 && args[2] == "peer" {
+				peerName := args[3]
+				if len(args) >= 5 && args[4] == "summary" {
+					showBGPPeerDetail(peerName)
+				} else {
+					showBGPPeer(peerName)
+				}
+			} else if len(args) >= 4 && args[2] == "neighbor" {
+				neighborIP := args[3]
+				if len(args) >= 5 && args[4] == "summary" {
+					showBGPNeighborDetail(neighborIP)
+				} else {
+					showBGPNeighbor(neighborIP)
+				}
+			} else {
+				showBGPSummary()
+			}
 		} else if len(args) >= 4 && args[1] == "traffic" && args[2] == "interface" {
 			showTrafficInterface(args[3])
 		} else if len(args) >= 3 && args[1] == "wireguard" && args[2] == "keypairs" {
@@ -4513,9 +4930,8 @@ func editBGPConfigRaw() {
 		return
 	}
 
-	if bgpConfig == nil {
-		initBGPConfig()
-	}
+	resetBGPConfig()
+
 	if err := parsePathvectorYAML(); err != nil {
 		fmt.Printf("Warning: Could not parse pathvector.yml: %v\n", err)
 	}
@@ -4614,49 +5030,227 @@ func isFloofOSCommand(line string) bool {
 	return false
 }
 
-func executePathvector(args []string) {
-
-	if len(args) == 1 && args[0] == "bgp" {
-		cmd := exec.Command("pathvector", "status")
-		output, err := cmd.CombinedOutput()
-
-		if len(output) > 0 {
-			fmt.Print(string(output))
-		}
-
-		if err != nil && len(output) == 0 {
-			fmt.Printf("Error: pathvector command failed: %v\n", err)
-			fmt.Println("Make sure pathvector is installed and configured")
-		}
-		return
-	}
-
-	if len(args) >= 2 && args[0] == "bgp" && args[1] == "summary" {
-		cmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "protocols", "all")
-		output, err := cmd.CombinedOutput()
-
-		if len(output) > 0 {
-			cleaned := cleanBIRDOutput(string(output))
-			printWithPager(cleaned)
-		}
-
-		if err != nil && len(output) == 0 {
-			fmt.Printf("Error: BIRD command failed: %v\n", err)
-			fmt.Println("Make sure BIRD is running in dataplane namespace")
-		}
-		return
-	}
-
-	cmd := exec.Command("pathvector", args...)
+func showBGPSummary() {
+	cmd := exec.Command("pathvector", "status")
 	output, err := cmd.CombinedOutput()
-
-	if len(output) > 0 {
-		fmt.Print(string(output))
-	}
 
 	if err != nil && len(output) == 0 {
 		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		fmt.Println("Make sure pathvector is installed and BGP is configured")
+		return
 	}
+
+	lines := strings.Split(string(output), "\n")
+	var result []string
+
+	for i, line := range lines {
+		if i == 0 {
+			result = append(result, line)
+			continue
+		}
+
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+
+		asField := fields[1]
+		if asField != "-" {
+			result = append(result, line)
+		}
+	}
+
+	if len(result) <= 1 {
+		fmt.Println("No BGP peers configured")
+		return
+	}
+
+	fmt.Print(strings.Join(result, "\n") + "\n")
+}
+
+func showBGPPeer(peerName string) {
+	cmd := exec.Command("pathvector", "status")
+	output, err := cmd.CombinedOutput()
+
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		return
+	}
+
+	lines := strings.Split(string(output), "\n")
+	var result []string
+
+	for i, line := range lines {
+		if i == 0 {
+			result = append(result, line)
+			continue
+		}
+
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if len(fields) < 1 {
+			continue
+		}
+
+		if strings.EqualFold(fields[0], peerName) || strings.Contains(strings.ToLower(fields[0]), strings.ToLower(peerName)) {
+			result = append(result, line)
+		}
+	}
+
+	if len(result) <= 1 {
+		fmt.Printf("No BGP peer matching '%s' found\n", peerName)
+		return
+	}
+
+	fmt.Print(strings.Join(result, "\n") + "\n")
+}
+
+func showBGPPeerDetail(peerName string) {
+	cmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "protocols")
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		fmt.Printf("Error: BIRD command failed: %v\n", err)
+		fmt.Println("Make sure BIRD is running in dataplane namespace")
+		return
+	}
+
+	lines := strings.Split(string(output), "\n")
+	var matchingProtocols []string
+
+	peerUpper := strings.ToUpper(peerName)
+	peerNoDash := strings.ReplaceAll(peerUpper, "-", "")
+	peerWithUnderscore := strings.ReplaceAll(peerUpper, "-", "_")
+
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 1 {
+			continue
+		}
+		protoName := fields[0]
+		protoUpper := strings.ToUpper(protoName)
+
+		if strings.Contains(protoUpper, peerNoDash) || strings.Contains(protoUpper, peerWithUnderscore) || strings.Contains(protoUpper, peerUpper) {
+			found := false
+			for _, p := range matchingProtocols {
+				if p == protoName {
+					found = true
+					break
+				}
+			}
+			if !found {
+				matchingProtocols = append(matchingProtocols, protoName)
+			}
+		}
+	}
+
+	if len(matchingProtocols) == 0 {
+		fmt.Printf("No BIRD protocol matching '%s' found\n", peerName)
+		fmt.Println("Note: BIRD protocol names follow pattern: PEERNAME_AS{asn}_v{4|6}")
+		fmt.Println("      Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
+		return
+	}
+
+	for i, proto := range matchingProtocols {
+		if i > 0 {
+			fmt.Println()
+			fmt.Println("---")
+			fmt.Println()
+		}
+		detailCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "protocols", "all", proto)
+		detailOutput, detailErr := detailCmd.CombinedOutput()
+
+		if detailErr != nil {
+			fmt.Printf("Error getting details for %s: %v\n", proto, detailErr)
+			continue
+		}
+
+		cleaned := cleanBIRDOutput(string(detailOutput))
+		fmt.Print(cleaned)
+	}
+}
+
+func showBGPNeighbor(neighborIP string) {
+	cmd := exec.Command("pathvector", "status")
+	output, err := cmd.CombinedOutput()
+
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		return
+	}
+
+	lines := strings.Split(string(output), "\n")
+	var matchedPeer string
+	var matchedLine string
+
+	for i, line := range lines {
+		if i == 0 {
+			continue
+		}
+
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if len(fields) >= 3 {
+			if fields[2] == neighborIP {
+				matchedPeer = fields[0]
+				matchedLine = line
+				break
+			}
+		}
+	}
+
+	if matchedPeer == "" {
+		fmt.Printf("No BGP neighbor with IP '%s' found\n", neighborIP)
+		return
+	}
+
+	header := lines[0]
+	fmt.Println(header)
+	fmt.Println(matchedLine)
+}
+
+func showBGPNeighborDetail(neighborIP string) {
+	cmd := exec.Command("pathvector", "status")
+	output, err := cmd.CombinedOutput()
+
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		return
+	}
+
+	lines := strings.Split(string(output), "\n")
+	var matchedPeer string
+
+	for i, line := range lines {
+		if i == 0 {
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if len(fields) >= 3 {
+			if fields[2] == neighborIP {
+				matchedPeer = fields[0]
+				break
+			}
+		}
+	}
+
+	if matchedPeer == "" {
+		fmt.Printf("No BGP neighbor with IP '%s' found\n", neighborIP)
+		return
+	}
+
+	showBGPPeerDetail(matchedPeer)
 }
 
 func showSystem() {
