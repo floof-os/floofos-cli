@@ -11,6 +11,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1190,16 +1191,11 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "who 2>/dev/null | wc -l")
+		activeSessionsCmd := exec.Command("bash", "-c", "who 2>/dev/null | awk '{print $1, $2}' | sort -u | wc -l")
 		sessionsOutput, _ := activeSessionsCmd.Output()
 		activeSessions := strings.TrimSpace(string(sessionsOutput))
 		if activeSessions == "" || activeSessions == "0" {
-			ptsCmd := exec.Command("bash", "-c", "ls /dev/pts/ 2>/dev/null | grep -E '^[0-9]+$' | wc -l")
-			ptsOutput, _ := ptsCmd.Output()
-			activeSessions = strings.TrimSpace(string(ptsOutput))
-			if activeSessions == "" || activeSessions == "0" {
-				activeSessions = "1"
-			}
+			activeSessions = "1"
 		}
 
 		lastLoginCmd := exec.Command("bash", "-c", fmt.Sprintf("last -1 %s 2>/dev/null | head -1 | awk '{print $4, $5, $6, $7}'", loginUser))
@@ -1526,6 +1522,19 @@ func processCommandInstantHelp(input string) bool {
 
 	if isPolicerCommand(args) {
 		handlePolicerCommand(args)
+		return false
+	}
+
+	if len(args) >= 3 && args[0] == "set" && args[1] == "bgp" && args[2] == "logging" {
+		if len(args) < 4 {
+			fmt.Println("Usage: set bgp logging <enable|disable>")
+		} else if args[3] == "enable" {
+			setLogBGPEnable()
+		} else if args[3] == "disable" {
+			setLogBGPDisable()
+		} else {
+			fmt.Println("Usage: set bgp logging <enable|disable>")
+		}
 		return false
 	}
 
@@ -2166,6 +2175,40 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
+	if len(words) >= 3 && words[0] == "set" && words[1] == "bgp" && isBGPGlobalFlag(words[2]) && len(words) <= 4 {
+		candidates = []string{"disable"}
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+	if len(words) >= 4 && words[0] == "set" && words[1] == "bgp" && words[2] == "system" {
+		if len(words) >= 5 && words[3] == "kernel" && isBGPKernelFlag(words[4]) && len(words) <= 6 {
+			candidates = []string{"disable"}
+			prefix = words[len(words)-1]
+			prefixWords = words[:len(words)-1]
+		}
+		if len(words) >= 5 && words[3] == "optimizer" && isBGPOptimizerFlag(words[4]) && len(words) <= 6 {
+			candidates = []string{"disable"}
+			prefix = words[len(words)-1]
+			prefixWords = words[:len(words)-1]
+		}
+	}
+	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && (words[2] == "peer" || words[2] == "policy") {
+		lastOption := words[len(words)-2]
+		secondLast := ""
+		if len(words) >= 7 {
+			secondLast = words[len(words)-3]
+		}
+		if isBGPPeerFlag(lastOption) || (words[4] == "shutdown" && len(words) == 6) {
+			candidates = []string{"disable"}
+			prefix = words[len(words)-1]
+			prefixWords = words[:len(words)-1]
+		} else if secondLast != "" && isBGPGroupedFlag(secondLast, lastOption) {
+			candidates = []string{"disable"}
+			prefix = words[len(words)-1]
+			prefixWords = words[:len(words)-1]
+		}
+	}
+
 	var matches []string
 	for _, cmd := range candidates {
 		if strings.HasPrefix(strings.ToLower(cmd), strings.ToLower(prefix)) {
@@ -2183,6 +2226,94 @@ func completer(line string) []string {
 	}
 
 	return matches
+}
+
+func isBGPGlobalFlag(option string) bool {
+	switch option {
+	case "peeringdb-cache", "accept-default", "default-route", "merge-paths",
+		"keep-filtered", "rpki-enable", "blackhole-bogon-asns", "no-announce",
+		"no-accept", "stun":
+		return true
+	}
+	return false
+}
+
+func isBGPKernelFlag(option string) bool {
+	switch option {
+	case "learn", "export", "reject-connected":
+		return true
+	}
+	return false
+}
+
+func isBGPOptimizerFlag(option string) bool {
+	switch option {
+	case "probe-udp", "exit-on-cache-full":
+		return true
+	}
+	return false
+}
+
+func isBGPPeerFlag(option string) bool {
+	switch option {
+	case "shutdown":
+		return true
+	}
+	return false
+}
+
+func isBGPGroupedFlag(group, option string) bool {
+	switch group {
+	case "session":
+		switch option {
+		case "multihop", "passive", "direct", "bfd":
+			return true
+		}
+	case "route":
+		switch option {
+		case "allow-local-as", "remove-private-asns", "prefer-older-routes",
+			"announce-default", "announce-originated", "announce-all",
+			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
+			"clear-path", "set-local-pref":
+			return true
+		}
+	case "community":
+		switch option {
+		case "interpret-communities", "allow-blackhole-community",
+			"blackhole-in", "blackhole-out":
+			return true
+		}
+	case "filter":
+		switch option {
+		case "filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
+			"filter-transit-asns", "filter-as-set", "filter-blocklist",
+			"filter-prefix-length", "filter-max-prefix", "filter-never-via-route-servers",
+			"filter-aspa", "strict-rpki", "irr-accept-child-prefixes":
+			return true
+		}
+	case "limit":
+		switch option {
+		case "auto-import-limits", "auto-as-set", "auto-as-set-members":
+			return true
+		}
+	case "security":
+		switch option {
+		case "enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security":
+			return true
+		}
+	case "role":
+		switch option {
+		case "route-reflector", "route-server", "confederation-member", "require-roles":
+			return true
+		}
+	case "capability":
+		switch option {
+		case "add-path-tx", "add-path-rx", "honor-graceful-shutdown",
+			"mp-unicast-46", "advertise-hostname", "disable-after-error":
+			return true
+		}
+	}
+	return false
 }
 
 func getPrompt() string {
@@ -2476,12 +2607,12 @@ func showHelp(line string) {
 		}
 
 		if len(args) >= 2 && args[0] == "set" && args[1] == "bgp" {
-			showBGPHelp(args[2:])
+			captureAndPage(func() { showBGPHelp(args[2:]) })
 			return
 		}
 
 		if len(args) >= 2 && args[0] == "delete" && args[1] == "bgp" {
-			showDeleteBGPHelp(args[2:])
+			captureAndPage(func() { showDeleteBGPHelp(args[2:]) })
 			return
 		}
 
@@ -4697,10 +4828,7 @@ func showBGPLog(args []string) {
 		}
 	}
 
-	fmt.Println("BGP Log (last", lines, "syslog entries):")
-	fmt.Println()
-	fmt.Print(string(output))
-	fmt.Println()
+	printWithPager(fmt.Sprintf("BGP Log (last %d syslog entries):\n\n%s\n", lines, string(output)))
 }
 
 func showConfiguration() {
@@ -5397,7 +5525,7 @@ func showBGPSummary() {
 		return
 	}
 
-	fmt.Print(strings.Join(result, "\n") + "\n")
+	printWithPager(strings.Join(result, "\n") + "\n")
 }
 
 func showBGPPeer(peerName string) {
@@ -5437,7 +5565,7 @@ func showBGPPeer(peerName string) {
 		return
 	}
 
-	fmt.Print(strings.Join(result, "\n") + "\n")
+	printWithPager(strings.Join(result, "\n") + "\n")
 }
 
 func showBGPPeerDetail(peerName string) {
@@ -5486,23 +5614,23 @@ func showBGPPeerDetail(peerName string) {
 		return
 	}
 
+	var allOutput strings.Builder
 	for i, proto := range matchingProtocols {
 		if i > 0 {
-			fmt.Println()
-			fmt.Println("---")
-			fmt.Println()
+			allOutput.WriteString("\n---\n\n")
 		}
 		detailCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "protocols", "all", proto)
 		detailOutput, detailErr := detailCmd.CombinedOutput()
 
 		if detailErr != nil {
-			fmt.Printf("Error getting details for %s: %v\n", proto, detailErr)
+			allOutput.WriteString(fmt.Sprintf("Error getting details for %s: %v\n", proto, detailErr))
 			continue
 		}
 
 		cleaned := cleanBIRDOutput(string(detailOutput))
-		fmt.Print(cleaned)
+		allOutput.WriteString(cleaned)
 	}
+	printWithPager(allOutput.String())
 }
 
 func showBGPNeighbor(neighborIP string) {
@@ -5543,8 +5671,7 @@ func showBGPNeighbor(neighborIP string) {
 	}
 
 	header := lines[0]
-	fmt.Println(header)
-	fmt.Println(matchedLine)
+	printWithPager(header + "\n" + matchedLine + "\n")
 }
 
 func showBGPNeighborDetail(neighborIP string) {
@@ -6039,6 +6166,29 @@ func printWithPager(output string) {
 			fmt.Println(lines[i])
 		}
 	}
+}
+
+func captureAndPage(fn func()) {
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+
+	done := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		io.Copy(&buf, r)
+		done <- buf.String()
+	}()
+
+	fn()
+
+	w.Close()
+	os.Stdout = old
+
+	output := <-done
+	r.Close()
+
+	printWithPager(output)
 }
 
 func showTracerouteHelp() {
