@@ -451,7 +451,7 @@ func handleSetBGP(args []string) bool {
 		return handleSetBGPPeer(args[1:])
 	}
 
-	fmt.Printf("Unknown BGP command: %s\n", args[0])
+	fmt.Printf("unknown input '%s?'\n", args[0])
 	return true
 }
 
@@ -476,7 +476,7 @@ func handleSetBGPSystem(args []string) bool {
 		return handleSetBGPOptimizer(args[1:])
 	}
 
-	fmt.Printf("Unknown BGP system command: %s\n", args[0])
+	fmt.Printf("unknown input '%s?'\n", args[0])
 	return true
 }
 
@@ -569,7 +569,7 @@ func handleSetBGPKernel(args []string) bool {
 		}
 		addToUniqueList(&k.SRDCommunities, args[1])
 	default:
-		fmt.Printf("Unknown kernel option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -693,7 +693,7 @@ func handleSetBGPOptimizer(args []string) bool {
 		}
 		o.ExitOnCacheFull = &val
 	default:
-		fmt.Printf("Unknown optimizer option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -845,7 +845,7 @@ func handlePeerOptions(peer *BGPPeer, args []string) bool {
 		return handlePeerHook(peer, args[1:])
 	}
 
-	fmt.Printf("Unknown peer option group: %s\n", group)
+	fmt.Printf("unknown input `%s?'\n", group)
 	return true
 }
 
@@ -921,7 +921,7 @@ func handlePeerSession(peer *BGPPeer, args []string) bool {
 		}
 		peer.BFD = &val
 	default:
-		fmt.Printf("Unknown session option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1107,7 +1107,7 @@ func handlePeerRoute(peer *BGPPeer, args []string) bool {
 		}
 		peer.SetLocalPref = &val
 	default:
-		fmt.Printf("Unknown route option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1206,7 +1206,7 @@ func handlePeerCommunity(peer *BGPPeer, args []string) bool {
 		}
 		peer.CommunityPrefs[args[1]] = pref
 	default:
-		fmt.Printf("Unknown community option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1348,7 +1348,7 @@ func handlePeerFilter(peer *BGPPeer, args []string) bool {
 		}
 		addToUniqueList(&peer.OnlyReceive, args[1])
 	default:
-		fmt.Printf("Unknown filter option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1467,7 +1467,7 @@ func handlePeerLimit(peer *BGPPeer, args []string) bool {
 		}
 		peer.AutoASSetMembers = &val
 	default:
-		fmt.Printf("Unknown limit option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1508,7 +1508,7 @@ func handlePeerSecurity(peer *BGPPeer, args []string) bool {
 		}
 		peer.TTLSecurity = &val
 	default:
-		fmt.Printf("Unknown security option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1555,7 +1555,7 @@ func handlePeerRole(peer *BGPPeer, args []string) bool {
 		}
 		peer.RequireRoles = &val
 	default:
-		fmt.Printf("Unknown role option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1608,7 +1608,7 @@ func handlePeerCapability(peer *BGPPeer, args []string) bool {
 		}
 		peer.DisableAfterError = &val
 	default:
-		fmt.Printf("Unknown capability option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1639,7 +1639,7 @@ func handlePeerHook(peer *BGPPeer, args []string) bool {
 	case "pre-export-final":
 		peer.PreExportFinal = value
 	default:
-		fmt.Printf("Unknown hook option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -1785,45 +1785,51 @@ func handleDeleteBGP(args []string) bool {
 		return true
 
 	case "asn":
+		oldASN := bgpConfig.Global.ASN
 		bgpConfig.Global.ASN = 0
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP ASN deleted")
+		fmt.Printf("BGP ASN %d removed\n", oldASN)
 		return true
 
 	case "router-id":
+		oldValue := bgpConfig.Global.RouterID
 		bgpConfig.Global.RouterID = ""
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP router-id deleted")
+		fmt.Printf("BGP router-id '%s' removed\n", oldValue)
 		return true
 
 	case "rtr-server":
+		oldValue := bgpConfig.Global.RTRServer
 		bgpConfig.Global.RTRServer = ""
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP rtr-server deleted")
+		fmt.Printf("BGP rtr-server '%s' removed\n", oldValue)
 		return true
 
 	case "irr-server":
+		oldValue := bgpConfig.Global.IRRServer
 		bgpConfig.Global.IRRServer = ""
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP irr-server deleted")
+		fmt.Printf("BGP irr-server '%s' removed\n", oldValue)
 		return true
 
 	case "source4":
+		oldValue := bgpConfig.Global.Source4
 		bgpConfig.Global.Source4 = ""
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP source4 deleted")
+		fmt.Printf("BGP source4 '%s' removed\n", oldValue)
 		return true
 
 	case "source6":
+		oldValue := bgpConfig.Global.Source6
 		bgpConfig.Global.Source6 = ""
 		hasUnsavedChanges = true
 		saveBGPState()
-		fmt.Println("BGP source6 deleted")
+		fmt.Printf("BGP source6 '%s' removed\n", oldValue)
 		return true
 
 	case "origin-communities":
@@ -2013,7 +2019,7 @@ func handleDeleteBGP(args []string) bool {
 		return true
 	}
 
-	fmt.Printf("Unknown delete bgp command: %s\n", args[0])
+	fmt.Printf("unknown input '%s?'\n", args[0])
 	return true
 }
 
@@ -2033,6 +2039,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.Neighbors, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' neighbor '%s' removed\n", peerName, args[1])
+		return true
 	case "remote-as", "asn":
 		peer.ASN = 0
 	case "description":
@@ -2072,6 +2082,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.Announce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' announce '%s' removed\n", peerName, args[1])
+		return true
 	case "dont-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> dont-announce <cidr>")
@@ -2079,6 +2093,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.DontAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' dont-announce '%s' removed\n", peerName, args[1])
+		return true
 	case "only-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> only-announce <cidr>")
@@ -2086,6 +2104,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.OnlyAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' only-announce '%s' removed\n", peerName, args[1])
+		return true
 	case "add-on-import":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> add-on-import <community>")
@@ -2093,6 +2115,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.AddOnImport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' add-on-import '%s' removed\n", peerName, args[1])
+		return true
 	case "add-on-export":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> add-on-export <community>")
@@ -2100,6 +2126,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.AddOnExport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' add-on-export '%s' removed\n", peerName, args[1])
+		return true
 	case "remove-communities":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> remove-communities <community>")
@@ -2107,6 +2137,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.RemoveCommunities, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' remove-communities '%s' removed\n", peerName, args[1])
+		return true
 	case "import-limit4":
 		peer.ImportLimit4 = 0
 	case "import-limit6":
@@ -2140,6 +2174,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&peer.ASSetMembers, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' as-set-members '%s' removed\n", peerName, args[1])
+		return true
 	case "tags":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> tags <tag>")
@@ -2147,6 +2185,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.Tags, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' tag '%s' removed\n", peerName, args[1])
+		return true
 	case "prefixes":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> prefixes <cidr>")
@@ -2154,6 +2196,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.Prefixes, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' prefix '%s' removed\n", peerName, args[1])
+		return true
 	case "dont-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> dont-receive <cidr>")
@@ -2161,6 +2207,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.DontReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' dont-receive '%s' removed\n", peerName, args[1])
+		return true
 	case "only-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> only-receive <cidr>")
@@ -2168,6 +2218,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.OnlyReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' only-receive '%s' removed\n", peerName, args[1])
+		return true
 	case "transit-lock":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> transit-lock <asn>")
@@ -2175,6 +2229,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 			return true
 		}
 		removeFromList(&peer.TransitLock, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' transit-lock '%s' removed\n", peerName, args[1])
+		return true
 	case "prepend-path":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> prepend-path <asn>")
@@ -2184,6 +2242,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&peer.PrependPath, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' prepend-path '%s' removed\n", peerName, args[1])
+		return true
 	case "default-local-pref":
 		peer.DefaultLocalPref = 0
 	case "direct":
@@ -2233,6 +2295,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		if peer.PrefixCommunities != nil {
 			delete(peer.PrefixCommunities, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' prefix-communities '%s' removed\n", peerName, args[1])
+		return true
 	case "interpret-communities":
 		peer.InterpretCommunities = nil
 	case "allow-blackhole-community":
@@ -2252,6 +2318,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 				delete(peer.ASPrefs, asn)
 			}
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' as-prefs '%s' removed\n", peerName, args[1])
+		return true
 	case "community-prefs":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> community-prefs <community>")
@@ -2261,6 +2331,10 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		if peer.CommunityPrefs != nil {
 			delete(peer.CommunityPrefs, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community-prefs '%s' removed\n", peerName, args[1])
+		return true
 	case "filter-as-set":
 		peer.FilterASSet = nil
 	case "filter-blocklist":
@@ -2323,25 +2397,25 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		peer.PreExportFinal = ""
 	case "session":
 		if len(args) < 2 {
-			showDeletePeerSessionHelp()
+			showDeletePeerSessionHelp("peer", peerName)
 			return true
 		}
 		return handleDeletePeerSessionOption(peer, peerName, args[1:])
 	case "route":
 		if len(args) < 2 {
-			showDeletePeerRouteHelp()
+			showDeletePeerRouteHelp("peer", peerName)
 			return true
 		}
 		return handleDeletePeerRouteOption(peer, peerName, args[1:])
 	case "filter":
 		if len(args) < 2 {
-			showDeletePeerFilterHelp()
+			showDeletePeerFilterHelp("peer", peerName)
 			return true
 		}
 		return handleDeletePeerFilterOption(peer, peerName, args[1:])
 	case "community":
 		if len(args) < 2 {
-			showDeletePeerCommunityHelp()
+			showDeletePeerCommunityHelp("peer", peerName)
 			return true
 		}
 		return handleDeletePeerCommunityOption(peer, peerName, args[1:])
@@ -2371,12 +2445,12 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		return handleDeletePeerRoleOption(peer, peerName, args[1:])
 	case "hook":
 		if len(args) < 2 {
-			showDeletePeerHookHelp()
+			showDeletePeerHookHelp("peer", peerName)
 			return true
 		}
 		return handleDeletePeerHookOption(peer, peerName, args[1:])
 	default:
-		fmt.Printf("Unknown peer option: %s\n", option)
+		fmt.Printf("unknown input `%s?'\n", option)
 		return true
 	}
 
@@ -2409,7 +2483,7 @@ func handleDeletePeerSessionOption(peer *BGPPeer, peerName string, args []string
 	case "session-global":
 		peer.SessionGlobal = ""
 	default:
-		fmt.Printf("Unknown session option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2439,6 +2513,10 @@ func handleDeletePeerRouteOption(peer *BGPPeer, peerName string, args []string) 
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&peer.PrependPath, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' route prepend-path '%s' removed\n", peerName, args[1])
+		return true
 	case "clear-path":
 		peer.ClearPath = nil
 	case "transit-lock":
@@ -2448,6 +2526,10 @@ func handleDeletePeerRouteOption(peer *BGPPeer, peerName string, args []string) 
 			return true
 		}
 		removeFromList(&peer.TransitLock, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' route transit-lock '%s' removed\n", peerName, args[1])
+		return true
 	case "allow-local-as":
 		peer.AllowLocalAS = nil
 	case "remove-private-asns":
@@ -2483,8 +2565,12 @@ func handleDeletePeerRouteOption(peer *BGPPeer, peerName string, args []string) 
 				delete(peer.ASPrefs, asn)
 			}
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' route as-prefs '%s' removed\n", peerName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown route option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2528,6 +2614,10 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 			return true
 		}
 		removeFromList(&peer.DontAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter dont-announce '%s' removed\n", peerName, args[1])
+		return true
 	case "only-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> filter only-announce <cidr>")
@@ -2535,6 +2625,10 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 			return true
 		}
 		removeFromList(&peer.OnlyAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter only-announce '%s' removed\n", peerName, args[1])
+		return true
 	case "dont-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> filter dont-receive <cidr>")
@@ -2542,6 +2636,10 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 			return true
 		}
 		removeFromList(&peer.DontReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter dont-receive '%s' removed\n", peerName, args[1])
+		return true
 	case "only-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> filter only-receive <cidr>")
@@ -2549,6 +2647,10 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 			return true
 		}
 		removeFromList(&peer.OnlyReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter only-receive '%s' removed\n", peerName, args[1])
+		return true
 	case "prefixes":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> filter prefixes <cidr>")
@@ -2556,6 +2658,10 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 			return true
 		}
 		removeFromList(&peer.Prefixes, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter prefixes '%s' removed\n", peerName, args[1])
+		return true
 	case "as-set":
 		peer.ASSet = ""
 	case "as-set-members":
@@ -2567,8 +2673,12 @@ func handleDeletePeerFilterOption(peer *BGPPeer, peerName string, args []string)
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&peer.ASSetMembers, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' filter as-set-members '%s' removed\n", peerName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown filter option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2586,6 +2696,10 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 			return true
 		}
 		removeFromList(&peer.AddOnImport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community add-on-import '%s' removed\n", peerName, args[1])
+		return true
 	case "add-on-export":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> community add-on-export <community>")
@@ -2593,6 +2707,10 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 			return true
 		}
 		removeFromList(&peer.AddOnExport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community add-on-export '%s' removed\n", peerName, args[1])
+		return true
 	case "announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> community announce <community>")
@@ -2600,6 +2718,10 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 			return true
 		}
 		removeFromList(&peer.Announce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community announce '%s' removed\n", peerName, args[1])
+		return true
 	case "remove-communities":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp peer <name> community remove-communities <community>")
@@ -2607,6 +2729,10 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 			return true
 		}
 		removeFromList(&peer.RemoveCommunities, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community remove-communities '%s' removed\n", peerName, args[1])
+		return true
 	case "remove-all-communities":
 		peer.RemoveAllCommunities = 0
 	case "prefix-communities":
@@ -2618,6 +2744,10 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 		if peer.PrefixCommunities != nil {
 			delete(peer.PrefixCommunities, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community prefix-communities '%s' removed\n", peerName, args[1])
+		return true
 	case "interpret-communities":
 		peer.InterpretCommunities = nil
 	case "allow-blackhole-community":
@@ -2635,8 +2765,12 @@ func handleDeletePeerCommunityOption(peer *BGPPeer, peerName string, args []stri
 		if peer.CommunityPrefs != nil {
 			delete(peer.CommunityPrefs, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP peer '%s' community community-prefs '%s' removed\n", peerName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown community option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2672,7 +2806,7 @@ func handleDeletePeerLimitOption(peer *BGPPeer, peerName string, args []string) 
 	case "auto-as-set-members":
 		peer.AutoASSetMembers = nil
 	default:
-		fmt.Printf("Unknown limit option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2696,7 +2830,7 @@ func handleDeletePeerCapabilityOption(peer *BGPPeer, peerName string, args []str
 	case "disable-after-error":
 		peer.DisableAfterError = nil
 	default:
-		fmt.Printf("Unknown capability option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2716,7 +2850,7 @@ func handleDeletePeerSecurityOption(peer *BGPPeer, peerName string, args []strin
 	case "ttl-security":
 		peer.TTLSecurity = nil
 	default:
-		fmt.Printf("Unknown security option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2738,7 +2872,7 @@ func handleDeletePeerRoleOption(peer *BGPPeer, peerName string, args []string) b
 	case "require-roles":
 		peer.RequireRoles = nil
 	default:
-		fmt.Printf("Unknown role option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2762,7 +2896,7 @@ func handleDeletePeerHookOption(peer *BGPPeer, peerName string, args []string) b
 	case "pre-export-final":
 		peer.PreExportFinal = ""
 	default:
-		fmt.Printf("Unknown hook option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -2807,6 +2941,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.Announce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' announce '%s' removed\n", policyName, args[1])
+		return true
 	case "dont-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> dont-announce <cidr>")
@@ -2814,6 +2952,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.DontAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' dont-announce '%s' removed\n", policyName, args[1])
+		return true
 	case "add-on-import":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> add-on-import <community>")
@@ -2821,6 +2963,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.AddOnImport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' add-on-import '%s' removed\n", policyName, args[1])
+		return true
 	case "add-on-export":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> add-on-export <community>")
@@ -2828,6 +2974,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.AddOnExport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' add-on-export '%s' removed\n", policyName, args[1])
+		return true
 	case "only-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> only-announce <cidr>")
@@ -2835,6 +2985,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.OnlyAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' only-announce '%s' removed\n", policyName, args[1])
+		return true
 	case "dont-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> dont-receive <cidr>")
@@ -2842,6 +2996,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.DontReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' dont-receive '%s' removed\n", policyName, args[1])
+		return true
 	case "only-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> only-receive <cidr>")
@@ -2849,6 +3007,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.OnlyReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' only-receive '%s' removed\n", policyName, args[1])
+		return true
 	case "import-limit4":
 		policy.ImportLimit4 = 0
 	case "import-limit6":
@@ -2884,6 +3046,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&policy.PrependPath, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' prepend-path '%s' removed\n", policyName, args[1])
+		return true
 	case "clear-path":
 		policy.ClearPath = nil
 	case "transit-lock":
@@ -2893,6 +3059,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.TransitLock, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' transit-lock '%s' removed\n", policyName, args[1])
+		return true
 	case "direct":
 		policy.Direct = nil
 	case "session-global":
@@ -2930,6 +3100,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 			return true
 		}
 		removeFromList(&policy.RemoveCommunities, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' remove-communities '%s' removed\n", policyName, args[1])
+		return true
 	case "prefix-communities":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> prefix-communities <cidr>")
@@ -2939,6 +3113,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 		if policy.PrefixCommunities != nil {
 			delete(policy.PrefixCommunities, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' prefix-communities '%s' removed\n", policyName, args[1])
+		return true
 	case "interpret-communities":
 		policy.InterpretCommunities = nil
 	case "allow-blackhole-community":
@@ -2958,6 +3136,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 				delete(policy.ASPrefs, asn)
 			}
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' as-prefs '%s' removed\n", policyName, args[1])
+		return true
 	case "community-prefs":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> community-prefs <community>")
@@ -2967,6 +3149,10 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 		if policy.CommunityPrefs != nil {
 			delete(policy.CommunityPrefs, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community-prefs '%s' removed\n", policyName, args[1])
+		return true
 	case "filter-as-set":
 		policy.FilterASSet = nil
 	case "filter-blocklist":
@@ -3027,19 +3213,19 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 		policy.PreExportFinal = ""
 	case "route":
 		if len(args) < 2 {
-			showDeletePeerRouteHelp()
+			showDeletePeerRouteHelp("policy", policyName)
 			return true
 		}
 		return handleDeletePolicyRouteOption(policy, policyName, args[1:])
 	case "filter":
 		if len(args) < 2 {
-			showDeletePeerFilterHelp()
+			showDeletePeerFilterHelp("policy", policyName)
 			return true
 		}
 		return handleDeletePolicyFilterOption(policy, policyName, args[1:])
 	case "community":
 		if len(args) < 2 {
-			showDeletePeerCommunityHelp()
+			showDeletePeerCommunityHelp("policy", policyName)
 			return true
 		}
 		return handleDeletePolicyCommunityOption(policy, policyName, args[1:])
@@ -3069,12 +3255,12 @@ func handleDeleteBGPPolicyOption(policyName string, args []string) bool {
 		return handleDeletePolicyRoleOption(policy, policyName, args[1:])
 	case "hook":
 		if len(args) < 2 {
-			showDeletePeerHookHelp()
+			showDeletePeerHookHelp("policy", policyName)
 			return true
 		}
 		return handleDeletePolicyHookOption(policy, policyName, args[1:])
 	default:
-		fmt.Printf("Unknown policy option: %s\n", option)
+		fmt.Printf("unknown input `%s?'\n", option)
 		return true
 	}
 
@@ -3105,6 +3291,10 @@ func handleDeletePolicyRouteOption(policy *BGPPeer, policyName string, args []st
 		if asn, err := strconv.Atoi(args[1]); err == nil {
 			removeFromIntList(&policy.PrependPath, asn)
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' route prepend-path '%s' removed\n", policyName, args[1])
+		return true
 	case "clear-path":
 		policy.ClearPath = nil
 	case "transit-lock":
@@ -3114,6 +3304,10 @@ func handleDeletePolicyRouteOption(policy *BGPPeer, policyName string, args []st
 			return true
 		}
 		removeFromList(&policy.TransitLock, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' route transit-lock '%s' removed\n", policyName, args[1])
+		return true
 	case "allow-local-as":
 		policy.AllowLocalAS = nil
 	case "remove-private-asns":
@@ -3143,8 +3337,12 @@ func handleDeletePolicyRouteOption(policy *BGPPeer, policyName string, args []st
 				delete(policy.ASPrefs, asn)
 			}
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' route as-prefs '%s' removed\n", policyName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown route option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3188,6 +3386,10 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 			return true
 		}
 		removeFromList(&policy.DontAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter dont-announce '%s' removed\n", policyName, args[1])
+		return true
 	case "only-announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> filter only-announce <cidr>")
@@ -3195,6 +3397,10 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 			return true
 		}
 		removeFromList(&policy.OnlyAnnounce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter only-announce '%s' removed\n", policyName, args[1])
+		return true
 	case "dont-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> filter dont-receive <cidr>")
@@ -3202,6 +3408,10 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 			return true
 		}
 		removeFromList(&policy.DontReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter dont-receive '%s' removed\n", policyName, args[1])
+		return true
 	case "only-receive":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> filter only-receive <cidr>")
@@ -3209,6 +3419,10 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 			return true
 		}
 		removeFromList(&policy.OnlyReceive, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter only-receive '%s' removed\n", policyName, args[1])
+		return true
 	case "prefixes":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> filter prefixes <cidr>")
@@ -3216,6 +3430,10 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 			return true
 		}
 		removeFromList(&policy.Prefixes, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter prefixes '%s' removed\n", policyName, args[1])
+		return true
 	case "as-set":
 		policy.ASSet = ""
 	case "as-set-members":
@@ -3228,8 +3446,12 @@ func handleDeletePolicyFilterOption(policy *BGPPeer, policyName string, args []s
 				removeFromIntList(&policy.ASSetMembers, asn)
 			}
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' filter as-set-members '%s' removed\n", policyName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown filter option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3247,6 +3469,10 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 			return true
 		}
 		removeFromList(&policy.AddOnImport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community add-on-import '%s' removed\n", policyName, args[1])
+		return true
 	case "add-on-export":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> community add-on-export <community>")
@@ -3254,6 +3480,10 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 			return true
 		}
 		removeFromList(&policy.AddOnExport, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community add-on-export '%s' removed\n", policyName, args[1])
+		return true
 	case "announce":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> community announce <community>")
@@ -3261,6 +3491,10 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 			return true
 		}
 		removeFromList(&policy.Announce, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community announce '%s' removed\n", policyName, args[1])
+		return true
 	case "remove-communities":
 		if len(args) < 2 {
 			fmt.Println("Usage: delete bgp policy <name> community remove-communities <community>")
@@ -3268,6 +3502,10 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 			return true
 		}
 		removeFromList(&policy.RemoveCommunities, args[1])
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community remove-communities '%s' removed\n", policyName, args[1])
+		return true
 	case "remove-all-communities":
 		policy.RemoveAllCommunities = 0
 	case "prefix-communities":
@@ -3279,6 +3517,10 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 		if policy.PrefixCommunities != nil {
 			delete(policy.PrefixCommunities, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community prefix-communities '%s' removed\n", policyName, args[1])
+		return true
 	case "interpret-communities":
 		policy.InterpretCommunities = nil
 	case "allow-blackhole-community":
@@ -3296,8 +3538,12 @@ func handleDeletePolicyCommunityOption(policy *BGPPeer, policyName string, args 
 		if policy.CommunityPrefs != nil {
 			delete(policy.CommunityPrefs, args[1])
 		}
+		hasUnsavedChanges = true
+		saveBGPState()
+		fmt.Printf("BGP policy '%s' community community-prefs '%s' removed\n", policyName, args[1])
+		return true
 	default:
-		fmt.Printf("Unknown community option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3333,7 +3579,7 @@ func handleDeletePolicyLimitOption(policy *BGPPeer, policyName string, args []st
 	case "auto-as-set-members":
 		policy.AutoASSetMembers = nil
 	default:
-		fmt.Printf("Unknown limit option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3357,7 +3603,7 @@ func handleDeletePolicyCapabilityOption(policy *BGPPeer, policyName string, args
 	case "disable-after-error":
 		policy.DisableAfterError = nil
 	default:
-		fmt.Printf("Unknown capability option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3377,7 +3623,7 @@ func handleDeletePolicySecurityOption(policy *BGPPeer, policyName string, args [
 	case "ttl-security":
 		policy.TTLSecurity = nil
 	default:
-		fmt.Printf("Unknown security option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3399,7 +3645,7 @@ func handleDeletePolicyRoleOption(policy *BGPPeer, policyName string, args []str
 	case "require-roles":
 		policy.RequireRoles = nil
 	default:
-		fmt.Printf("Unknown role option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3423,7 +3669,7 @@ func handleDeletePolicyHookOption(policy *BGPPeer, policyName string, args []str
 	case "pre-export-final":
 		policy.PreExportFinal = ""
 	default:
-		fmt.Printf("Unknown hook option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 	hasUnsavedChanges = true
@@ -3447,57 +3693,73 @@ func handleDeleteBGPSystem(args []string) bool {
 			switch args[1] {
 			case "learn":
 				bgpConfig.Global.Kernel.Learn = nil
+				fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 			case "export":
 				bgpConfig.Global.Kernel.Export = nil
+				fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 			case "table":
 				bgpConfig.Global.Kernel.Table = 0
+				fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 			case "scan-time":
 				bgpConfig.Global.Kernel.ScanTime = 0
+				fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 			case "reject-connected":
 				bgpConfig.Global.Kernel.RejectConnected = nil
+				fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 			case "accept4":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.Accept4 = nil
+					fmt.Printf("BGP kernel accept4 cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Kernel.Accept4, args[2])
+					fmt.Printf("BGP kernel accept4 '%s' removed\n", args[2])
 				}
 			case "accept6":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.Accept6 = nil
+					fmt.Printf("BGP kernel accept6 cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Kernel.Accept6, args[2])
+					fmt.Printf("BGP kernel accept6 '%s' removed\n", args[2])
 				}
 			case "reject4":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.Reject4 = nil
+					fmt.Printf("BGP kernel reject4 cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Kernel.Reject4, args[2])
+					fmt.Printf("BGP kernel reject4 '%s' removed\n", args[2])
 				}
 			case "reject6":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.Reject6 = nil
+					fmt.Printf("BGP kernel reject6 cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Kernel.Reject6, args[2])
+					fmt.Printf("BGP kernel reject6 '%s' removed\n", args[2])
 				}
 			case "statics":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.Statics = nil
+					fmt.Printf("BGP kernel statics cleared\n")
 				} else {
 					if bgpConfig.Global.Kernel.Statics != nil {
 						delete(bgpConfig.Global.Kernel.Statics, args[2])
 					}
+					fmt.Printf("BGP kernel statics '%s' removed\n", args[2])
 				}
 			case "srd-communities":
 				if len(args) < 3 {
 					bgpConfig.Global.Kernel.SRDCommunities = nil
+					fmt.Printf("BGP kernel srd-communities cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Kernel.SRDCommunities, args[2])
+					fmt.Printf("BGP kernel srd-communities '%s' removed\n", args[2])
 				}
 			default:
-				fmt.Printf("Unknown kernel option: %s\n", args[1])
+				fmt.Printf("unknown input `%s?'\n", args[1])
 				return true
 			}
-			fmt.Printf("BGP kernel option '%s' deleted\n", args[1])
 		} else {
 			fmt.Println("No kernel config to delete")
 			return true
@@ -3512,8 +3774,10 @@ func handleDeleteBGPSystem(args []string) bool {
 			case "targets":
 				if len(args) < 3 {
 					bgpConfig.Global.Optimizer.Targets = nil
+					fmt.Printf("BGP optimizer targets cleared\n")
 				} else {
 					removeFromList(&bgpConfig.Global.Optimizer.Targets, args[2])
+					fmt.Printf("BGP optimizer target '%s' removed\n", args[2])
 				}
 			case "latency-threshold":
 				bgpConfig.Global.Optimizer.LatencyThreshold = 0
@@ -3534,7 +3798,7 @@ func handleDeleteBGPSystem(args []string) bool {
 			case "exit-on-cache-full":
 				bgpConfig.Global.Optimizer.ExitOnCacheFull = nil
 			default:
-				fmt.Printf("Unknown optimizer option: %s\n", args[1])
+				fmt.Printf("unknown input `%s?'\n", args[1])
 				return true
 			}
 			fmt.Printf("BGP optimizer option '%s' deleted\n", args[1])
@@ -3565,7 +3829,7 @@ func handleDeleteBGPSystem(args []string) bool {
 			case "table":
 				mrt.Table = ""
 			default:
-				fmt.Printf("Unknown mrt option: %s\n", args[2])
+				fmt.Printf("unknown input `%s?'\n", args[2])
 				return true
 			}
 			fmt.Printf("BGP MRT '%s' option '%s' deleted\n", mrtName, args[2])
@@ -3574,7 +3838,7 @@ func handleDeleteBGPSystem(args []string) bool {
 			return true
 		}
 	default:
-		fmt.Printf("Unknown system option: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return true
 	}
 
@@ -4660,7 +4924,7 @@ func showBGPHelp(args []string) {
 		}
 		showBGPPeerHelp(args[2:])
 	default:
-		fmt.Printf("  %% Unknown command: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 
@@ -4805,7 +5069,7 @@ func showBGPPolicyHelp(args []string) {
 	case "hook":
 		showBGPHookHelp(args[1:])
 	default:
-		fmt.Printf("  %% Unknown command: %s\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 
@@ -5295,7 +5559,129 @@ func showDeleteBGPHelp(args []string) {
 			return
 		}
 		if len(args) >= 3 {
-			showDeleteGroupHelp(args[2])
+			policyName := args[1]
+			policy := lookupBGPEntity("policy", policyName)
+			switch args[2] {
+			case "announce":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.Announce) > 0 {
+					for _, v := range policy.Announce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "dont-announce":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.DontAnnounce) > 0 {
+					for _, v := range policy.DontAnnounce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "only-announce":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.OnlyAnnounce) > 0 {
+					for _, v := range policy.OnlyAnnounce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "add-on-import":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.AddOnImport) > 0 {
+					for _, v := range policy.AddOnImport {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "add-on-export":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.AddOnExport) > 0 {
+					for _, v := range policy.AddOnExport {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "remove-communities":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.RemoveCommunities) > 0 {
+					for _, v := range policy.RemoveCommunities {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "dont-receive":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.DontReceive) > 0 {
+					for _, v := range policy.DontReceive {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "only-receive":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.OnlyReceive) > 0 {
+					for _, v := range policy.OnlyReceive {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "transit-lock":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.TransitLock) > 0 {
+					for _, v := range policy.TransitLock {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <STR>                       Entry to remove")
+				}
+			case "prepend-path":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.PrependPath) > 0 {
+					for _, v := range policy.PrependPath {
+						fmt.Printf("  %d\n", v)
+					}
+				} else {
+					fmt.Println("  <ASN>                       ASN to remove")
+				}
+			case "as-prefs":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.ASPrefs) > 0 {
+					for asn, pref := range policy.ASPrefs {
+						fmt.Printf("  %d (pref: %d)\n", asn, pref)
+					}
+				} else {
+					fmt.Println("  <ASN>                       ASN to remove")
+				}
+			case "prefix-communities":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.PrefixCommunities) > 0 {
+					for k := range policy.PrefixCommunities {
+						fmt.Printf("  %s\n", k)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "community-prefs":
+				fmt.Println("Possible completions:")
+				if policy != nil && len(policy.CommunityPrefs) > 0 {
+					for k, v := range policy.CommunityPrefs {
+						fmt.Printf("  %s (pref: %d)\n", k, v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			default:
+				showDeleteGroupHelp(args[2], "policy", policyName)
+			}
 		}
 
 	case "peer":
@@ -5310,6 +5696,7 @@ func showDeleteBGPHelp(args []string) {
 			return
 		}
 		if len(args) == 2 {
+			peerName := args[1]
 			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>                        Delete entire peer")
 			fmt.Println("  capability                  Delete capability option")
@@ -5318,7 +5705,15 @@ func showDeleteBGPHelp(args []string) {
 			fmt.Println("  filter                      Delete filter option")
 			fmt.Println("  hook                        Delete hook option")
 			fmt.Println("  limit                       Delete limit option")
-			fmt.Println("  neighbor <IP>               Remove specific neighbor")
+			if peer, ok := bgpConfig.Peers[peerName]; ok && len(peer.Neighbors) > 0 {
+				fmt.Println("  neighbor                    Remove specific neighbor")
+				fmt.Println("    Configured neighbors:")
+				for _, n := range peer.Neighbors {
+					fmt.Printf("      %s\n", n)
+				}
+			} else {
+				fmt.Println("  neighbor <IP>               Remove specific neighbor")
+			}
 			fmt.Println("  policy                      Remove template assignment")
 			fmt.Println("  remote-as                   Remove remote ASN")
 			fmt.Println("  role                        Delete role option")
@@ -5326,11 +5721,177 @@ func showDeleteBGPHelp(args []string) {
 			fmt.Println("  security                    Delete security option")
 			fmt.Println("  session                     Delete session option")
 			fmt.Println("  shutdown                    Remove shutdown flag (enable peer)")
-			fmt.Println("  tags <STR>                  Remove specific tag")
+			if peer, ok := bgpConfig.Peers[peerName]; ok && len(peer.Tags) > 0 {
+				fmt.Println("  tags                        Remove specific tag")
+				fmt.Println("    Configured tags:")
+				for _, t := range peer.Tags {
+					fmt.Printf("      %s\n", t)
+				}
+			} else {
+				fmt.Println("  tags <STR>                  Remove specific tag")
+			}
 			return
 		}
 		if len(args) >= 3 {
-			showDeleteGroupHelp(args[2])
+			peerName := args[1]
+			peer := lookupBGPEntity("peer", peerName)
+			switch args[2] {
+			case "neighbor":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.Neighbors) > 0 {
+					for _, n := range peer.Neighbors {
+						fmt.Printf("  %s\n", n)
+					}
+				} else {
+					fmt.Println("  <IP>                        Neighbor IP address")
+				}
+			case "tags":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.Tags) > 0 {
+					for _, t := range peer.Tags {
+						fmt.Printf("  %s\n", t)
+					}
+				} else {
+					fmt.Println("  <STR>                       Tag to remove")
+				}
+			case "announce":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.Announce) > 0 {
+					for _, v := range peer.Announce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "dont-announce":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.DontAnnounce) > 0 {
+					for _, v := range peer.DontAnnounce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "only-announce":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.OnlyAnnounce) > 0 {
+					for _, v := range peer.OnlyAnnounce {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "add-on-import":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.AddOnImport) > 0 {
+					for _, v := range peer.AddOnImport {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "add-on-export":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.AddOnExport) > 0 {
+					for _, v := range peer.AddOnExport {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "remove-communities":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.RemoveCommunities) > 0 {
+					for _, v := range peer.RemoveCommunities {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			case "dont-receive":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.DontReceive) > 0 {
+					for _, v := range peer.DontReceive {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "only-receive":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.OnlyReceive) > 0 {
+					for _, v := range peer.OnlyReceive {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "prefixes":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.Prefixes) > 0 {
+					for _, v := range peer.Prefixes {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "transit-lock":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.TransitLock) > 0 {
+					for _, v := range peer.TransitLock {
+						fmt.Printf("  %s\n", v)
+					}
+				} else {
+					fmt.Println("  <STR>                       Entry to remove")
+				}
+			case "prepend-path":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.PrependPath) > 0 {
+					for _, v := range peer.PrependPath {
+						fmt.Printf("  %d\n", v)
+					}
+				} else {
+					fmt.Println("  <ASN>                       ASN to remove")
+				}
+			case "as-set-members":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.ASSetMembers) > 0 {
+					for _, v := range peer.ASSetMembers {
+						fmt.Printf("  %d\n", v)
+					}
+				} else {
+					fmt.Println("  <ASN>                       ASN to remove")
+				}
+			case "as-prefs":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.ASPrefs) > 0 {
+					for asn, pref := range peer.ASPrefs {
+						fmt.Printf("  %d (pref: %d)\n", asn, pref)
+					}
+				} else {
+					fmt.Println("  <ASN>                       ASN to remove")
+				}
+			case "prefix-communities":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.PrefixCommunities) > 0 {
+					for k := range peer.PrefixCommunities {
+						fmt.Printf("  %s\n", k)
+					}
+				} else {
+					fmt.Println("  <CIDR>                      Prefix to remove")
+				}
+			case "community-prefs":
+				fmt.Println("Possible completions:")
+				if peer != nil && len(peer.CommunityPrefs) > 0 {
+					for k, v := range peer.CommunityPrefs {
+						fmt.Printf("  %s (pref: %d)\n", k, v)
+					}
+				} else {
+					fmt.Println("  <TAG>                       Community to remove")
+				}
+			default:
+				showDeleteGroupHelp(args[2], "peer", peerName)
+			}
 		}
 
 	case "system":
@@ -5339,6 +5900,74 @@ func showDeleteBGPHelp(args []string) {
 			fmt.Println("  kernel                      Delete kernel configuration")
 			fmt.Println("  mrt                         Delete MRT configuration")
 			fmt.Println("  optimizer                   Delete optimizer configuration")
+			return
+		}
+		if len(args) >= 2 {
+			switch args[1] {
+			case "kernel":
+				fmt.Println("Possible completions:")
+				fmt.Println("  learn, export, table, scan-time, reject-connected,")
+				fmt.Println("  accept4, accept6, reject4, reject6, statics, srd-communities")
+				if bgpConfig != nil && bgpConfig.Global.Kernel != nil {
+					k := bgpConfig.Global.Kernel
+					if len(k.Statics) > 0 {
+						fmt.Println("  Current statics:")
+						for net, gw := range k.Statics {
+							fmt.Printf("    %s via %s\n", net, gw)
+						}
+					}
+					if len(k.Accept4) > 0 {
+						fmt.Println("  Current accept4:")
+						for _, v := range k.Accept4 {
+							fmt.Printf("    %s\n", v)
+						}
+					}
+					if len(k.Accept6) > 0 {
+						fmt.Println("  Current accept6:")
+						for _, v := range k.Accept6 {
+							fmt.Printf("    %s\n", v)
+						}
+					}
+					if len(k.Reject4) > 0 {
+						fmt.Println("  Current reject4:")
+						for _, v := range k.Reject4 {
+							fmt.Printf("    %s\n", v)
+						}
+					}
+					if len(k.Reject6) > 0 {
+						fmt.Println("  Current reject6:")
+						for _, v := range k.Reject6 {
+							fmt.Printf("    %s\n", v)
+						}
+					}
+					if len(k.SRDCommunities) > 0 {
+						fmt.Println("  Current srd-communities:")
+						for _, v := range k.SRDCommunities {
+							fmt.Printf("    %s\n", v)
+						}
+					}
+				}
+			case "optimizer":
+				fmt.Println("Possible completions:")
+				fmt.Println("  targets, latency-threshold, packet-loss-threshold, modifier,")
+				fmt.Println("  probe-count, probe-timeout, probe-interval, cache-size, probe-udp, exit-on-cache-full")
+				if bgpConfig != nil && bgpConfig.Global.Optimizer != nil && len(bgpConfig.Global.Optimizer.Targets) > 0 {
+					fmt.Println("  Current targets:")
+					for _, v := range bgpConfig.Global.Optimizer.Targets {
+						fmt.Printf("    %s\n", v)
+					}
+				}
+			case "mrt":
+				fmt.Println("Possible completions:")
+				if bgpConfig != nil && bgpConfig.Global.MRT != nil && len(bgpConfig.Global.MRT) > 0 {
+					fmt.Println("  Configured MRT names:")
+					for name := range bgpConfig.Global.MRT {
+						fmt.Printf("    %s\n", name)
+					}
+				} else {
+					fmt.Println("  <NAME>                      MRT config name")
+				}
+			}
 		}
 
 	case "prefixes":
@@ -5481,16 +6110,32 @@ func showDeleteBGPHelp(args []string) {
 	}
 }
 
-func showDeleteGroupHelp(group string) {
+func lookupBGPEntity(entityType, entityName string) *BGPPeer {
+	if bgpConfig == nil {
+		return nil
+	}
+	if entityType == "peer" {
+		if p, ok := bgpConfig.Peers[entityName]; ok {
+			return p
+		}
+	} else if entityType == "policy" {
+		if p, ok := bgpConfig.Templates[entityName]; ok {
+			return p
+		}
+	}
+	return nil
+}
+
+func showDeleteGroupHelp(group, entityType, entityName string) {
 	switch group {
 	case "session":
-		showDeletePeerSessionHelp()
+		showDeletePeerSessionHelp(entityType, entityName)
 	case "route":
-		showDeletePeerRouteHelp()
+		showDeletePeerRouteHelp(entityType, entityName)
 	case "filter":
-		showDeletePeerFilterHelp()
+		showDeletePeerFilterHelp(entityType, entityName)
 	case "community":
-		showDeletePeerCommunityHelp()
+		showDeletePeerCommunityHelp(entityType, entityName)
 	case "limit":
 		showDeletePeerLimitHelp()
 	case "capability":
@@ -5500,34 +6145,59 @@ func showDeleteGroupHelp(group string) {
 	case "role":
 		showDeletePeerRoleHelp()
 	case "hook":
-		showDeletePeerHookHelp()
+		showDeletePeerHookHelp(entityType, entityName)
 	default:
 		fmt.Println("Possible completions:")
 		fmt.Println("  <cr>")
 	}
 }
 
-func showDeletePeerSessionHelp() {
+func showDeletePeerSessionHelp(entityType, entityName string) {
+	peer := lookupBGPEntity(entityType, entityName)
 	fmt.Println("Possible completions:")
 	fmt.Println("  bfd                         Remove BFD configuration")
 	fmt.Println("  direct                      Remove direct neighbor flag")
-	fmt.Println("  listen4                     Remove IPv4 listen address")
-	fmt.Println("  listen6                     Remove IPv6 listen address")
+	if peer != nil && peer.Listen4 != "" {
+		fmt.Printf("  listen4                     Remove IPv4 listen address (%s)\n", peer.Listen4)
+	} else {
+		fmt.Println("  listen4                     Remove IPv4 listen address")
+	}
+	if peer != nil && peer.Listen6 != "" {
+		fmt.Printf("  listen6                     Remove IPv6 listen address (%s)\n", peer.Listen6)
+	} else {
+		fmt.Println("  listen6                     Remove IPv6 listen address")
+	}
 	fmt.Println("  local-port                  Remove local TCP port")
 	fmt.Println("  multihop                    Remove multihop configuration")
 	fmt.Println("  neighbor-port               Remove neighbor TCP port")
 	fmt.Println("  passive                     Remove passive mode")
-	fmt.Println("  password                    Remove BGP MD5 password")
-	fmt.Println("  session-global              Remove session global config")
+	if peer != nil && peer.Password != "" {
+		fmt.Println("  password                    Remove BGP MD5 password (configured)")
+	} else {
+		fmt.Println("  password                    Remove BGP MD5 password")
+	}
+	if peer != nil && peer.SessionGlobal != "" {
+		fmt.Printf("  session-global              Remove session global config (%s)\n", peer.SessionGlobal)
+	} else {
+		fmt.Println("  session-global              Remove session global config")
+	}
 }
 
-func showDeletePeerRouteHelp() {
+func showDeletePeerRouteHelp(entityType, entityName string) {
+	peer := lookupBGPEntity(entityType, entityName)
 	fmt.Println("Possible completions:")
 	fmt.Println("  allow-local-as              Remove allow-local-as flag")
 	fmt.Println("  announce-all                Remove announce-all flag")
 	fmt.Println("  announce-default            Remove announce-default flag")
 	fmt.Println("  announce-originated         Remove announce-originated flag")
-	fmt.Println("  as-prefs <ASN>              Remove specific AS preference")
+	if peer != nil && len(peer.ASPrefs) > 0 {
+		fmt.Println("  as-prefs                    Remove specific AS preference")
+		for asn, pref := range peer.ASPrefs {
+			fmt.Printf("    %d (pref: %d)\n", asn, pref)
+		}
+	} else {
+		fmt.Println("  as-prefs <ASN>              Remove specific AS preference")
+	}
 	fmt.Println("  clear-path                  Remove clear-path flag")
 	fmt.Println("  default-local-pref          Remove default local pref value")
 	fmt.Println("  export-next-hop             Remove export next-hop rewrite")
@@ -5539,19 +6209,55 @@ func showDeletePeerRouteHelp() {
 	fmt.Println("  next-hop-self-ebgp          Remove next-hop-self-ebgp flag")
 	fmt.Println("  next-hop-self-ibgp          Remove next-hop-self-ibgp flag")
 	fmt.Println("  prefer-older-routes         Remove prefer-older-routes flag")
-	fmt.Println("  prepend-path <ASN>          Remove specific ASN from prepend path")
+	if peer != nil && len(peer.PrependPath) > 0 {
+		fmt.Println("  prepend-path                Remove specific ASN from prepend path")
+		for _, asn := range peer.PrependPath {
+			fmt.Printf("    %d\n", asn)
+		}
+	} else {
+		fmt.Println("  prepend-path <ASN>          Remove specific ASN from prepend path")
+	}
 	fmt.Println("  prepends                    Remove prepend count")
 	fmt.Println("  remove-private-asns         Remove remove-private-asns flag")
 	fmt.Println("  set-local-pref              Remove set-local-pref flag")
-	fmt.Println("  transit-lock <STR>          Remove specific transit lock entry")
+	if peer != nil && len(peer.TransitLock) > 0 {
+		fmt.Println("  transit-lock                Remove specific transit lock entry")
+		for _, v := range peer.TransitLock {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  transit-lock <STR>          Remove specific transit lock entry")
+	}
 }
 
-func showDeletePeerFilterHelp() {
+func showDeletePeerFilterHelp(entityType, entityName string) {
+	peer := lookupBGPEntity(entityType, entityName)
 	fmt.Println("Possible completions:")
 	fmt.Println("  as-set                      Remove AS set")
-	fmt.Println("  as-set-members <ASN>        Remove specific AS set member")
-	fmt.Println("  dont-announce <CIDR>        Remove specific dont-announce prefix")
-	fmt.Println("  dont-receive <CIDR>         Remove specific dont-receive prefix")
+	if peer != nil && len(peer.ASSetMembers) > 0 {
+		fmt.Println("  as-set-members              Remove specific AS set member")
+		for _, asn := range peer.ASSetMembers {
+			fmt.Printf("    %d\n", asn)
+		}
+	} else {
+		fmt.Println("  as-set-members <ASN>        Remove specific AS set member")
+	}
+	if peer != nil && len(peer.DontAnnounce) > 0 {
+		fmt.Println("  dont-announce               Remove specific dont-announce prefix")
+		for _, v := range peer.DontAnnounce {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  dont-announce <CIDR>        Remove specific dont-announce prefix")
+	}
+	if peer != nil && len(peer.DontReceive) > 0 {
+		fmt.Println("  dont-receive                Remove specific dont-receive prefix")
+		for _, v := range peer.DontReceive {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  dont-receive <CIDR>         Remove specific dont-receive prefix")
+	}
 	fmt.Println("  filter-as-set               Remove filter-as-set flag")
 	fmt.Println("  filter-aspa                 Remove filter-aspa flag")
 	fmt.Println("  filter-blocklist            Remove filter-blocklist flag")
@@ -5564,25 +6270,89 @@ func showDeletePeerFilterHelp() {
 	fmt.Println("  filter-rpki                 Remove filter-rpki flag")
 	fmt.Println("  filter-transit-asns         Remove filter-transit-asns flag")
 	fmt.Println("  irr-accept-child-prefixes   Remove irr-accept-child-prefixes flag")
-	fmt.Println("  only-announce <CIDR>        Remove specific only-announce prefix")
-	fmt.Println("  only-receive <CIDR>         Remove specific only-receive prefix")
-	fmt.Println("  prefixes <CIDR>             Remove specific accepted prefix")
+	if peer != nil && len(peer.OnlyAnnounce) > 0 {
+		fmt.Println("  only-announce               Remove specific only-announce prefix")
+		for _, v := range peer.OnlyAnnounce {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  only-announce <CIDR>        Remove specific only-announce prefix")
+	}
+	if peer != nil && len(peer.OnlyReceive) > 0 {
+		fmt.Println("  only-receive                Remove specific only-receive prefix")
+		for _, v := range peer.OnlyReceive {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  only-receive <CIDR>         Remove specific only-receive prefix")
+	}
+	if peer != nil && len(peer.Prefixes) > 0 {
+		fmt.Println("  prefixes                    Remove specific accepted prefix")
+		for _, v := range peer.Prefixes {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  prefixes <CIDR>             Remove specific accepted prefix")
+	}
 	fmt.Println("  strict-rpki                 Remove strict-rpki flag")
 }
 
-func showDeletePeerCommunityHelp() {
+func showDeletePeerCommunityHelp(entityType, entityName string) {
+	peer := lookupBGPEntity(entityType, entityName)
 	fmt.Println("Possible completions:")
-	fmt.Println("  add-on-export <TAG>         Remove specific export community")
-	fmt.Println("  add-on-import <TAG>         Remove specific import community")
+	if peer != nil && len(peer.AddOnExport) > 0 {
+		fmt.Println("  add-on-export               Remove specific export community")
+		for _, v := range peer.AddOnExport {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  add-on-export <TAG>         Remove specific export community")
+	}
+	if peer != nil && len(peer.AddOnImport) > 0 {
+		fmt.Println("  add-on-import               Remove specific import community")
+		for _, v := range peer.AddOnImport {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  add-on-import <TAG>         Remove specific import community")
+	}
 	fmt.Println("  allow-blackhole-community   Remove allow-blackhole-community flag")
-	fmt.Println("  announce <TAG>              Remove specific announce community")
+	if peer != nil && len(peer.Announce) > 0 {
+		fmt.Println("  announce                    Remove specific announce community")
+		for _, v := range peer.Announce {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  announce <TAG>              Remove specific announce community")
+	}
 	fmt.Println("  blackhole-in                Remove blackhole-in flag")
 	fmt.Println("  blackhole-out               Remove blackhole-out flag")
-	fmt.Println("  community-prefs <TAG>       Remove specific community preference")
+	if peer != nil && len(peer.CommunityPrefs) > 0 {
+		fmt.Println("  community-prefs             Remove specific community preference")
+		for k, v := range peer.CommunityPrefs {
+			fmt.Printf("    %s (pref: %d)\n", k, v)
+		}
+	} else {
+		fmt.Println("  community-prefs <TAG>       Remove specific community preference")
+	}
 	fmt.Println("  interpret-communities       Remove interpret-communities flag")
-	fmt.Println("  prefix-communities <CIDR>   Remove specific prefix community")
+	if peer != nil && len(peer.PrefixCommunities) > 0 {
+		fmt.Println("  prefix-communities          Remove specific prefix community")
+		for k := range peer.PrefixCommunities {
+			fmt.Printf("    %s\n", k)
+		}
+	} else {
+		fmt.Println("  prefix-communities <CIDR>   Remove specific prefix community")
+	}
 	fmt.Println("  remove-all-communities      Remove remove-all-communities value")
-	fmt.Println("  remove-communities <TAG>    Remove specific community from removal list")
+	if peer != nil && len(peer.RemoveCommunities) > 0 {
+		fmt.Println("  remove-communities          Remove specific community from removal list")
+		for _, v := range peer.RemoveCommunities {
+			fmt.Printf("    %s\n", v)
+		}
+	} else {
+		fmt.Println("  remove-communities <TAG>    Remove specific community from removal list")
+	}
 }
 
 func showDeletePeerLimitHelp() {
@@ -5628,12 +6398,37 @@ func showDeletePeerRoleHelp() {
 	fmt.Println("  route-server                Remove route server flag")
 }
 
-func showDeletePeerHookHelp() {
+func showDeletePeerHookHelp(entityType, entityName string) {
+	peer := lookupBGPEntity(entityType, entityName)
 	fmt.Println("Possible completions:")
-	fmt.Println("  post-import-filter          Remove post-import-filter hook")
-	fmt.Println("  pre-export                  Remove pre-export hook")
-	fmt.Println("  pre-export-final            Remove pre-export-final hook")
-	fmt.Println("  pre-import-accept           Remove pre-import-accept hook")
-	fmt.Println("  pre-import-filter           Remove pre-import-filter hook")
-	fmt.Println("  session-global              Remove session-global hook")
+	if peer != nil && peer.PostImportFilter != "" {
+		fmt.Printf("  post-import-filter          Remove post-import-filter hook (%s)\n", peer.PostImportFilter)
+	} else {
+		fmt.Println("  post-import-filter          Remove post-import-filter hook")
+	}
+	if peer != nil && peer.PreExport != "" {
+		fmt.Printf("  pre-export                  Remove pre-export hook (%s)\n", peer.PreExport)
+	} else {
+		fmt.Println("  pre-export                  Remove pre-export hook")
+	}
+	if peer != nil && peer.PreExportFinal != "" {
+		fmt.Printf("  pre-export-final            Remove pre-export-final hook (%s)\n", peer.PreExportFinal)
+	} else {
+		fmt.Println("  pre-export-final            Remove pre-export-final hook")
+	}
+	if peer != nil && peer.PreImportAccept != "" {
+		fmt.Printf("  pre-import-accept           Remove pre-import-accept hook (%s)\n", peer.PreImportAccept)
+	} else {
+		fmt.Println("  pre-import-accept           Remove pre-import-accept hook")
+	}
+	if peer != nil && peer.PreImportFilter != "" {
+		fmt.Printf("  pre-import-filter           Remove pre-import-filter hook (%s)\n", peer.PreImportFilter)
+	} else {
+		fmt.Println("  pre-import-filter           Remove pre-import-filter hook")
+	}
+	if peer != nil && peer.SessionGlobal != "" {
+		fmt.Printf("  session-global              Remove session-global hook (%s)\n", peer.SessionGlobal)
+	} else {
+		fmt.Println("  session-global              Remove session-global hook")
+	}
 }

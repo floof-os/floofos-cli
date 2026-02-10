@@ -1170,6 +1170,10 @@ func main() {
 			floofVersion = strings.TrimSpace(string(versionData))
 		}
 
+		fmt.Println("   ______          ___ ____  ____")
+		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
+		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
+		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
 		fmt.Printf("--- %s  https://floofos.io\n", floofVersion)
 
 		if loginUser == "" {
@@ -1191,7 +1195,7 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "who 2>/dev/null | awk '{print $1, $2}' | sort -u | wc -l")
+		activeSessionsCmd := exec.Command("bash", "-c", "who 2>/dev/null | awk '{print $2}' | sort -u | wc -l")
 		sessionsOutput, _ := activeSessionsCmd.Output()
 		activeSessions := strings.TrimSpace(string(sessionsOutput))
 		if activeSessions == "" || activeSessions == "0" {
@@ -1981,6 +1985,318 @@ func completer(line string) []string {
 		candidates = hookOptions
 		prefix = words[len(words)-1]
 		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) == 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
+		peerName := words[3]
+		option := words[4]
+		if bgpConfig != nil {
+			if peer, ok := bgpConfig.Peers[peerName]; ok {
+				var valueCandidates []string
+				switch option {
+				case "neighbor":
+					valueCandidates = peer.Neighbors
+				case "tags":
+					valueCandidates = peer.Tags
+				case "announce":
+					valueCandidates = peer.Announce
+				case "dont-announce":
+					valueCandidates = peer.DontAnnounce
+				case "only-announce":
+					valueCandidates = peer.OnlyAnnounce
+				case "dont-receive":
+					valueCandidates = peer.DontReceive
+				case "only-receive":
+					valueCandidates = peer.OnlyReceive
+				case "prefixes":
+					valueCandidates = peer.Prefixes
+				case "add-on-import":
+					valueCandidates = peer.AddOnImport
+				case "add-on-export":
+					valueCandidates = peer.AddOnExport
+				case "remove-communities":
+					valueCandidates = peer.RemoveCommunities
+				case "transit-lock":
+					valueCandidates = peer.TransitLock
+				case "as-set-members":
+					valueCandidates = make([]string, len(peer.ASSetMembers))
+					for i, v := range peer.ASSetMembers {
+						valueCandidates[i] = strconv.Itoa(v)
+					}
+				case "prepend-path":
+					valueCandidates = make([]string, len(peer.PrependPath))
+					for i, v := range peer.PrependPath {
+						valueCandidates[i] = strconv.Itoa(v)
+					}
+				case "as-prefs":
+					valueCandidates = make([]string, 0, len(peer.ASPrefs))
+					for k := range peer.ASPrefs {
+						valueCandidates = append(valueCandidates, strconv.Itoa(k))
+					}
+				case "prefix-communities":
+					valueCandidates = make([]string, 0, len(peer.PrefixCommunities))
+					for k := range peer.PrefixCommunities {
+						valueCandidates = append(valueCandidates, k)
+					}
+				case "community-prefs":
+					valueCandidates = make([]string, 0, len(peer.CommunityPrefs))
+					for k := range peer.CommunityPrefs {
+						valueCandidates = append(valueCandidates, k)
+					}
+				}
+				if len(valueCandidates) > 0 {
+					candidates = valueCandidates
+					prefix = ""
+				}
+			}
+		}
+	}
+
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
+		peerName := words[3]
+		group := words[4]
+		subOption := words[5]
+		if bgpConfig != nil {
+			if peer, ok := bgpConfig.Peers[peerName]; ok {
+				var valueCandidates []string
+				switch group {
+				case "community":
+					switch subOption {
+					case "add-on-import":
+						valueCandidates = peer.AddOnImport
+					case "add-on-export":
+						valueCandidates = peer.AddOnExport
+					case "announce":
+						valueCandidates = peer.Announce
+					case "remove-communities":
+						valueCandidates = peer.RemoveCommunities
+					case "prefix-communities":
+						valueCandidates = make([]string, 0, len(peer.PrefixCommunities))
+						for k := range peer.PrefixCommunities {
+							valueCandidates = append(valueCandidates, k)
+						}
+					case "community-prefs":
+						valueCandidates = make([]string, 0, len(peer.CommunityPrefs))
+						for k := range peer.CommunityPrefs {
+							valueCandidates = append(valueCandidates, k)
+						}
+					}
+				case "filter":
+					switch subOption {
+					case "dont-announce":
+						valueCandidates = peer.DontAnnounce
+					case "only-announce":
+						valueCandidates = peer.OnlyAnnounce
+					case "dont-receive":
+						valueCandidates = peer.DontReceive
+					case "only-receive":
+						valueCandidates = peer.OnlyReceive
+					case "prefixes":
+						valueCandidates = peer.Prefixes
+					case "as-set-members":
+						valueCandidates = make([]string, len(peer.ASSetMembers))
+						for i, v := range peer.ASSetMembers {
+							valueCandidates[i] = strconv.Itoa(v)
+						}
+					}
+				case "route":
+					switch subOption {
+					case "as-prefs":
+						valueCandidates = make([]string, 0, len(peer.ASPrefs))
+						for k := range peer.ASPrefs {
+							valueCandidates = append(valueCandidates, strconv.Itoa(k))
+						}
+					case "prepend-path":
+						valueCandidates = make([]string, len(peer.PrependPath))
+						for i, v := range peer.PrependPath {
+							valueCandidates[i] = strconv.Itoa(v)
+						}
+					case "transit-lock":
+						valueCandidates = peer.TransitLock
+					}
+				}
+				if len(valueCandidates) > 0 {
+					candidates = valueCandidates
+					prefix = ""
+				}
+			}
+		}
+	}
+
+	if len(words) == 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
+		policyName := words[3]
+		option := words[4]
+		if bgpConfig != nil {
+			if policy, ok := bgpConfig.Templates[policyName]; ok {
+				var valueCandidates []string
+				switch option {
+				case "announce":
+					valueCandidates = policy.Announce
+				case "dont-announce":
+					valueCandidates = policy.DontAnnounce
+				case "only-announce":
+					valueCandidates = policy.OnlyAnnounce
+				case "dont-receive":
+					valueCandidates = policy.DontReceive
+				case "only-receive":
+					valueCandidates = policy.OnlyReceive
+				case "add-on-import":
+					valueCandidates = policy.AddOnImport
+				case "add-on-export":
+					valueCandidates = policy.AddOnExport
+				case "remove-communities":
+					valueCandidates = policy.RemoveCommunities
+				case "transit-lock":
+					valueCandidates = policy.TransitLock
+				case "prepend-path":
+					valueCandidates = make([]string, len(policy.PrependPath))
+					for i, v := range policy.PrependPath {
+						valueCandidates[i] = strconv.Itoa(v)
+					}
+				case "as-prefs":
+					valueCandidates = make([]string, 0, len(policy.ASPrefs))
+					for k := range policy.ASPrefs {
+						valueCandidates = append(valueCandidates, strconv.Itoa(k))
+					}
+				case "prefix-communities":
+					valueCandidates = make([]string, 0, len(policy.PrefixCommunities))
+					for k := range policy.PrefixCommunities {
+						valueCandidates = append(valueCandidates, k)
+					}
+				case "community-prefs":
+					valueCandidates = make([]string, 0, len(policy.CommunityPrefs))
+					for k := range policy.CommunityPrefs {
+						valueCandidates = append(valueCandidates, k)
+					}
+				}
+				if len(valueCandidates) > 0 {
+					candidates = valueCandidates
+					prefix = ""
+				}
+			}
+		}
+	}
+
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
+		policyName := words[3]
+		group := words[4]
+		subOption := words[5]
+		if bgpConfig != nil {
+			if policy, ok := bgpConfig.Templates[policyName]; ok {
+				var valueCandidates []string
+				switch group {
+				case "community":
+					switch subOption {
+					case "add-on-import":
+						valueCandidates = policy.AddOnImport
+					case "add-on-export":
+						valueCandidates = policy.AddOnExport
+					case "announce":
+						valueCandidates = policy.Announce
+					case "remove-communities":
+						valueCandidates = policy.RemoveCommunities
+					case "prefix-communities":
+						valueCandidates = make([]string, 0, len(policy.PrefixCommunities))
+						for k := range policy.PrefixCommunities {
+							valueCandidates = append(valueCandidates, k)
+						}
+					case "community-prefs":
+						valueCandidates = make([]string, 0, len(policy.CommunityPrefs))
+						for k := range policy.CommunityPrefs {
+							valueCandidates = append(valueCandidates, k)
+						}
+					}
+				case "filter":
+					switch subOption {
+					case "dont-announce":
+						valueCandidates = policy.DontAnnounce
+					case "only-announce":
+						valueCandidates = policy.OnlyAnnounce
+					case "dont-receive":
+						valueCandidates = policy.DontReceive
+					case "only-receive":
+						valueCandidates = policy.OnlyReceive
+					case "prefixes":
+						valueCandidates = policy.Prefixes
+					case "as-set-members":
+						valueCandidates = make([]string, len(policy.ASSetMembers))
+						for i, v := range policy.ASSetMembers {
+							valueCandidates[i] = strconv.Itoa(v)
+						}
+					}
+				case "route":
+					switch subOption {
+					case "as-prefs":
+						valueCandidates = make([]string, 0, len(policy.ASPrefs))
+						for k := range policy.ASPrefs {
+							valueCandidates = append(valueCandidates, strconv.Itoa(k))
+						}
+					case "prepend-path":
+						valueCandidates = make([]string, len(policy.PrependPath))
+						for i, v := range policy.PrependPath {
+							valueCandidates[i] = strconv.Itoa(v)
+						}
+					case "transit-lock":
+						valueCandidates = policy.TransitLock
+					}
+				}
+				if len(valueCandidates) > 0 {
+					candidates = valueCandidates
+					prefix = ""
+				}
+			}
+		}
+	}
+
+	if len(words) >= 4 && words[0] == "delete" && words[1] == "bgp" && words[2] == "system" {
+		if bgpConfig != nil {
+			switch words[3] {
+			case "kernel":
+				if len(words) == 5 && bgpConfig.Global.Kernel != nil {
+					k := bgpConfig.Global.Kernel
+					var valueCandidates []string
+					switch words[4] {
+					case "statics":
+						valueCandidates = make([]string, 0, len(k.Statics))
+						for key := range k.Statics {
+							valueCandidates = append(valueCandidates, key)
+						}
+					case "accept4":
+						valueCandidates = k.Accept4
+					case "accept6":
+						valueCandidates = k.Accept6
+					case "reject4":
+						valueCandidates = k.Reject4
+					case "reject6":
+						valueCandidates = k.Reject6
+					case "srd-communities":
+						valueCandidates = k.SRDCommunities
+					}
+					if len(valueCandidates) > 0 {
+						candidates = valueCandidates
+						prefix = ""
+					}
+				}
+			case "optimizer":
+				if len(words) == 5 && words[4] == "targets" && bgpConfig.Global.Optimizer != nil {
+					if len(bgpConfig.Global.Optimizer.Targets) > 0 {
+						candidates = bgpConfig.Global.Optimizer.Targets
+						prefix = ""
+					}
+				}
+			case "mrt":
+				if len(words) == 4 && bgpConfig.Global.MRT != nil {
+					mrtNames := make([]string, 0, len(bgpConfig.Global.MRT))
+					for name := range bgpConfig.Global.MRT {
+						mrtNames = append(mrtNames, name)
+					}
+					if len(mrtNames) > 0 {
+						candidates = mrtNames
+						prefix = ""
+					}
+				}
+			}
+		}
 	}
 
 	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
@@ -3747,7 +4063,7 @@ func handleSystemCommands(line string, l *liner.State) {
 		return
 	}
 
-	fmt.Println("Unknown system command")
+	fmt.Println("unknown input `system?'")
 }
 
 func handleSystemCommandsInstantHelp(line string) {
@@ -3911,7 +4227,7 @@ func handleSystemCommandsInstantHelp(line string) {
 		return
 	}
 
-	fmt.Println("Unknown system command")
+	fmt.Println("unknown input `system?'")
 }
 
 func handleDNSCommand(args []string) {
@@ -4193,7 +4509,7 @@ func executeFloofOS(line string) {
 			backupImport(name, importPath)
 
 		default:
-			fmt.Println("Unknown backup command. Use: export, import")
+			fmt.Printf("unknown input `%s?'\n", args[1])
 		}
 
 	case "rollback":
@@ -4243,7 +4559,7 @@ func executeFloofOS(line string) {
 					fmt.Println("Usage: set all logging <enable|disable>")
 				}
 			} else {
-				fmt.Println("Unknown parameter")
+				fmt.Printf("unknown input `%s?'\n", args[2])
 			}
 		} else if args[1] == "protocol" {
 			if len(args) >= 3 && args[2] == "bgp" {
@@ -4260,10 +4576,10 @@ func executeFloofOS(line string) {
 						fmt.Println("Usage: set protocol bgp logging <enable|disable>")
 					}
 				} else {
-					fmt.Println("Unknown protocol command. Use 'set bgp <command>' or 'edit bgp raw'")
+					fmt.Printf("unknown input `%s?'\n", args[3])
 				}
 			} else {
-				fmt.Println("Unknown protocol")
+				fmt.Printf("unknown input `%s?'\n", args[2])
 			}
 		} else if args[1] == "bgp" {
 			if len(args) >= 3 && args[2] == "logging" {
@@ -4295,14 +4611,14 @@ func executeFloofOS(line string) {
 					fmt.Println("Usage: set system logging <enable|disable>")
 				}
 			} else {
-				fmt.Println("Unknown parameter")
+				fmt.Printf("unknown input `%s?'\n", args[2])
 			}
 		} else if args[1] == "security" {
 			handleSecuritySetCommands(args[2:])
 		} else if args[1] == "service" {
 			handleServiceSetCommands(args[2:])
 		} else {
-			fmt.Println("Unknown set parameter. Available: hostname, all, bgp, system, security, service")
+			fmt.Printf("unknown input `%s?'\n", args[1])
 		}
 
 	case "create":
@@ -4385,7 +4701,7 @@ func executeFloofOS(line string) {
 		} else if len(args) == 1 {
 			showConfiguration()
 		} else {
-			fmt.Println("Unknown show command")
+			fmt.Printf("unknown input `%s?'\n", args[1])
 		}
 
 	case "delete":
@@ -4415,7 +4731,7 @@ func executeFloofOS(line string) {
 		}
 
 	default:
-		fmt.Println("Unknown FloofOS command")
+		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 
@@ -4793,42 +5109,98 @@ func showBGPLog(args []string) {
 		}
 	}
 
-	cmdArgs := []string{"-n", strconv.Itoa(lines), syslogPath}
-	tailCmd := exec.Command("tail", cmdArgs...)
-
-	grepCmd := exec.Command("grep", "bird")
-
-	var finalCmd *exec.Cmd
-	if matchPattern != "" {
-		matchCmd := exec.Command("grep", matchPattern)
-
-		pipe1, _ := tailCmd.StdoutPipe()
-		pipe2, _ := grepCmd.StdoutPipe()
-
-		grepCmd.Stdin = pipe1
-		matchCmd.Stdin = pipe2
-		finalCmd = matchCmd
-	} else {
-		pipe, _ := tailCmd.StdoutPipe()
-		grepCmd.Stdin = pipe
-		finalCmd = grepCmd
-	}
-
-	tailCmd.Start()
-	grepCmd.Start()
-	if matchPattern != "" {
-		finalCmd.Start()
-	}
-
-	output, err := finalCmd.Output()
+	file, err := os.Open(syslogPath)
 	if err != nil {
-		if len(output) == 0 {
-			fmt.Println("No BGP log entries found")
-			return
+		fmt.Printf("Error reading syslog: %v\n", err)
+		return
+	}
+	defer file.Close()
+
+	var matched []string
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.Contains(strings.ToLower(line), "bird") {
+			continue
+		}
+		if matchPattern != "" && !strings.Contains(strings.ToLower(line), strings.ToLower(matchPattern)) {
+			continue
+		}
+		matched = append(matched, line)
+		if len(matched) > lines {
+			matched = matched[1:]
 		}
 	}
 
-	printWithPager(fmt.Sprintf("BGP Log (last %d syslog entries):\n\n%s\n", lines, string(output)))
+	if len(matched) == 0 {
+		fmt.Println("No BGP log entries found")
+		return
+	}
+
+	type logEntry struct {
+		timestamp string
+		source    string
+		message   string
+	}
+
+	var entries []logEntry
+	for _, line := range matched {
+		var entry logEntry
+		entry.source = "BIRD"
+
+		if len(line) > 25 && line[4] == '-' && line[10] == 'T' {
+			tEnd := strings.Index(line, " ")
+			if tEnd > 0 {
+				if ts, err := time.Parse(time.RFC3339Nano, line[:tEnd]); err == nil {
+					entry.timestamp = ts.Format("2006-01-02 15:04:05")
+					rest := line[tEnd+1:]
+					if idx := strings.Index(rest, ": "); idx >= 0 {
+						entry.message = rest[idx+2:]
+					} else {
+						entry.message = rest
+					}
+					entries = append(entries, entry)
+					continue
+				}
+			}
+		}
+
+		if len(line) > 15 {
+			monthStr := line[:15]
+			currentYear := time.Now().Year()
+			if ts, err := time.Parse("Jan  2 15:04:05", monthStr); err == nil {
+				ts = ts.AddDate(currentYear, 0, 0)
+				entry.timestamp = ts.Format("2006-01-02 15:04:05")
+				rest := line[16:]
+				if idx := strings.Index(rest, ": "); idx >= 0 {
+					entry.message = rest[idx+2:]
+				} else {
+					entry.message = rest
+				}
+				entries = append(entries, entry)
+				continue
+			}
+		}
+
+		entry.timestamp = ""
+		entry.message = line
+		entries = append(entries, entry)
+	}
+
+	var output strings.Builder
+	output.WriteString(fmt.Sprintf("BGP Logging (last %d entries):\n\n", lines))
+	output.WriteString(fmt.Sprintf("%-24s %-8s %s\n", "Date/Time", "Source", "Message"))
+	for _, e := range entries {
+		if e.timestamp != "" {
+			output.WriteString(fmt.Sprintf("%-24s %-8s %s\n", e.timestamp, e.source, e.message))
+		} else {
+			output.WriteString(fmt.Sprintf("%s\n", e.message))
+		}
+	}
+
+	printWithPager(output.String())
 }
 
 func showConfiguration() {
@@ -9076,7 +9448,7 @@ func handleSecuritySetCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown firewall command. Use: enable, disable, rule")
+			fmt.Printf("unknown input `%s?'\n", args[1])
 		}
 
 	case "fail2ban":
@@ -9143,11 +9515,11 @@ func handleSecuritySetCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown fail2ban command. Use: enable, disable, maxretry, bantime")
+			fmt.Printf("unknown input `%s?'\n", args[1])
 		}
 
 	default:
-		fmt.Println("Unknown security command. Use: firewall, fail2ban")
+		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 
@@ -9264,7 +9636,7 @@ func handleServiceSetCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address, key")
+			fmt.Printf("unknown input '%s?'\n", args[1])
 		}
 
 	case "snmp":
@@ -9334,11 +9706,11 @@ func handleServiceSetCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown SNMP parameter. Use: enable, disable, community, location, contact")
+			fmt.Printf("unknown input '%s?'\n", args[1])
 		}
 
 	default:
-		fmt.Println("Unknown service. Use: ssh, snmp")
+		fmt.Printf("unknown input '%s?'\n", args[0])
 	}
 }
 
@@ -9407,7 +9779,7 @@ func handleServiceDeleteCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown SSH parameter. Use: port, root-login, password-auth, listen-address, key")
+			fmt.Printf("unknown input '%s?'\n", args[1])
 		}
 
 	case "snmp":
@@ -9451,11 +9823,11 @@ func handleServiceDeleteCommands(args []string) {
 			}
 
 		default:
-			fmt.Println("Unknown SNMP parameter. Use: community, location, contact")
+			fmt.Printf("unknown input '%s?'\n", args[1])
 		}
 
 	default:
-		fmt.Println("Unknown service. Use: ssh, snmp")
+		fmt.Printf("unknown input '%s?'\n", args[0])
 	}
 }
 
@@ -9541,7 +9913,7 @@ func handleSecurityShowCommands(args []string) {
 		}
 
 	default:
-		fmt.Println("Unknown security show command. Use: firewall, fail2ban")
+		fmt.Printf("unknown input '%s?'\n", args[0])
 	}
 }
 
@@ -9568,7 +9940,7 @@ func handleSecurityDeleteCommands(args []string) {
 		}
 
 	default:
-		fmt.Println("Unknown security delete command. Use: firewall rule")
+		fmt.Printf("unknown input '%s?'\n", args[0])
 	}
 }
 
@@ -9656,6 +10028,6 @@ func handleServiceShowCommands(args []string) {
 		}
 
 	default:
-		fmt.Println("Unknown service. Use: ssh, snmp")
+		fmt.Printf("unknown input '%s?'\n", args[0])
 	}
 }
