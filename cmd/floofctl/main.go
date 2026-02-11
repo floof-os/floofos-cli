@@ -1195,7 +1195,7 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "who 2>/dev/null | awk '{print $2}' | sort -u | wc -l")
+		activeSessionsCmd := exec.Command("bash", "-c", "loginctl list-sessions --no-legend 2>/dev/null | wc -l")
 		sessionsOutput, _ := activeSessionsCmd.Output()
 		activeSessions := strings.TrimSpace(string(sessionsOutput))
 		if activeSessions == "" || activeSessions == "0" {
@@ -1795,7 +1795,7 @@ func completer(line string) []string {
 		}
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
 		sessionOptions := []string{
 			"bfd", "direct", "listen4", "listen6", "local-port",
 			"multihop", "neighbor-port", "passive", "password", "session-global",
@@ -1805,7 +1805,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "route" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "route" {
 		routeOptions := []string{
 			"allow-local-as", "announce-all", "announce-default", "announce-originated",
 			"as-prefs", "clear-path", "default-local-pref",
@@ -1819,7 +1819,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "filter" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "filter" {
 		filterOptions := []string{
 			"as-set", "as-set-members", "dont-announce", "dont-receive",
 			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
@@ -1833,7 +1833,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "community" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "community" {
 		communityOptions := []string{
 			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
 			"blackhole-in", "blackhole-out", "community-prefs",
@@ -1845,7 +1845,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "limit" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "limit" {
 		limitOptions := []string{
 			"auto-as-set", "auto-as-set-members", "auto-import-limits",
 			"export-limit4", "export-limit6", "export-limit-violation",
@@ -1857,7 +1857,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "capability" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "capability" {
 		capabilityOptions := []string{
 			"add-path-rx", "add-path-tx", "advertise-hostname",
 			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
@@ -1867,7 +1867,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "security" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "security" {
 		securityOptions := []string{
 			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
 		}
@@ -1876,7 +1876,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "role" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "role" {
 		roleOptions := []string{
 			"confederation-member", "require-roles", "role",
 			"route-reflector", "route-server",
@@ -1886,7 +1886,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "hook" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "hook" {
 		hookOptions := []string{
 			"post-import-filter", "pre-export", "pre-export-final",
 			"pre-import-accept", "pre-import-filter", "session-global",
@@ -1896,7 +1896,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "route" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "route" {
 		routeOptions := []string{
 			"allow-local-as", "announce-all", "announce-default", "announce-originated",
 			"as-prefs", "clear-path", "default-local-pref",
@@ -1910,7 +1910,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "filter" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "filter" {
 		filterOptions := []string{
 			"as-set", "as-set-members", "dont-announce", "dont-receive",
 			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
@@ -1924,7 +1924,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "community" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "community" {
 		communityOptions := []string{
 			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
 			"blackhole-in", "blackhole-out", "community-prefs",
@@ -1936,7 +1936,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "limit" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "limit" {
 		limitOptions := []string{
 			"auto-as-set", "auto-as-set-members", "auto-import-limits",
 			"export-limit4", "export-limit6", "export-limit-violation",
@@ -1948,7 +1948,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "capability" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "capability" {
 		capabilityOptions := []string{
 			"add-path-rx", "add-path-tx", "advertise-hostname",
 			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
@@ -1958,7 +1958,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "security" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "security" {
 		securityOptions := []string{
 			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
 		}
@@ -1967,7 +1967,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "role" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "role" {
 		roleOptions := []string{
 			"confederation-member", "require-roles", "role",
 			"route-reflector", "route-server",
@@ -1977,7 +1977,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "hook" {
+	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "hook" {
 		hookOptions := []string{
 			"post-import-filter", "pre-export", "pre-export-final",
 			"pre-import-accept", "pre-import-filter", "session-global",
@@ -2900,7 +2900,6 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "set" {
 			var output strings.Builder
-			output.WriteString("Possible completions:\n")
 			output.WriteString("  all           Global configuration\n")
 			output.WriteString("  bgp           BGP routing protocol configuration\n")
 			output.WriteString("  hostname      System hostname\n")
@@ -2934,26 +2933,22 @@ func showHelp(line string) {
 
 		if len(args) >= 1 && args[0] == "edit" {
 			if len(args) == 1 {
-				fmt.Println("Possible completions:")
 				fmt.Println("  bgp           Edit BGP configuration")
 				return
 			}
 			if len(args) >= 2 && args[1] == "bgp" {
-				fmt.Println("Possible completions:")
 				fmt.Println("  raw           Edit /etc/pathvector.yml directly")
 				return
 			}
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "service" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  ssh           SSH server configuration")
 			fmt.Println("  snmp          SNMP agent configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  port <1-65535>")
 			fmt.Println("                SSH port (default: 22)")
 			fmt.Println("  root-login [ enable | disable ]")
@@ -2968,51 +2963,43 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "port" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <1-65535>     SSH port number")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "root-login" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  enable        Allow root login")
 			fmt.Println("  disable       Deny root login")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "password-auth" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  enable        Enable password authentication")
 			fmt.Println("  disable       Disable password authentication (key-only)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "listen-address" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <ip-address>  IP address to listen on")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <username>    Username to add SSH key for")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <public-key>  SSH public key (ssh-rsa/ssh-ed25519 ...)")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Apply configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  enable        Enable SNMP agent")
 			fmt.Println("  disable       Disable SNMP agent")
 			fmt.Println("  community <string>")
@@ -3025,49 +3012,41 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "enable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Enable SNMP agent")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "disable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Disable SNMP agent")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "community" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <string>      SNMP community string")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "location" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <string>      System location description")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "contact" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <string>      System contact email/name")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Apply configuration")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "start" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  shell         Start a Linux shell session")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "start" && args[1] == "shell" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Start Linux shell")
 			return
 		}
@@ -3078,14 +3057,12 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "all" && args[2] == "logging" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  disable       Disable all logging systems")
 			fmt.Println("  enable        Enable all logging systems")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "security" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  firewall [ enable | disable | rule ]")
 			fmt.Println("                Firewall configuration (nftables)")
 			fmt.Println("  fail2ban [ enable | disable | maxretry ]")
@@ -3096,7 +3073,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  enable                           Enable firewall")
 			fmt.Println("  disable                          Disable firewall")
 			fmt.Println("  rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
@@ -3104,19 +3080,16 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "enable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Enable firewall")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "disable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Disable firewall")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Unique rule name")
 			return
 		}
@@ -3137,7 +3110,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  enable                    Enable fail2ban")
 			fmt.Println("  disable                   Disable fail2ban")
 			fmt.Println("  maxretry <number>         Maximum retry attempts (default: 3)")
@@ -3147,49 +3119,41 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "enable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Enable fail2ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "disable" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Disable fail2ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <number>      Maximum login attempts before ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <seconds>     Ban duration in seconds")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Unique rule name")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <number>      Maximum login attempts before ban (default: 3)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <seconds>     Ban duration in seconds (default: 600)")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "protocol" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  bgp           BGP routing protocol")
 			return
 		}
@@ -3207,13 +3171,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "hostname" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <hostname>    New hostname for this router")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "system" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  clock         Manual time configuration")
 			fmt.Println("  logging       Audit log control")
 			fmt.Println("  ntp           NTP server configuration")
@@ -3222,13 +3184,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "time-zone" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <timezone>    Timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "clock" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <time>        Time in format YYYY-MM-DD HH:MM:SS")
 			return
 		}
@@ -3240,13 +3200,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "ntp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  server        Add NTP server")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "system" && args[2] == "ntp" && args[3] == "server" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <hostname>    NTP server address")
 			return
 		}
@@ -3279,7 +3237,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "wireguard" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  keypair <name>")
 			fmt.Println("                Show specific WireGuard keypair")
 			fmt.Println("  keypairs      Show all WireGuard keypairs")
@@ -3287,25 +3244,21 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Name of keypair to show")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show the specified keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypairs" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show all WireGuard keypairs")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "bgp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          BGP peer summary")
 			fmt.Println("  summary       BGP peer summary")
 			fmt.Println("  peer          Show specific BGP peer")
@@ -3315,7 +3268,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("Possible completions:")
 			peerNames := getBGPPeerNames()
 			if len(peerNames) > 0 {
 				for _, name := range peerNames {
@@ -3328,34 +3280,29 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show peer status")
 			fmt.Println("  summary       Show detailed peer info from BIRD")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <ip-address>  IP address of BGP neighbor")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show neighbor status")
 			fmt.Println("  summary       Show detailed neighbor info from BIRD")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "logging" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show last 100 lines")
 			fmt.Println("  last          Show last N lines")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "summary" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show BGP peer summary")
 			return
 		}
@@ -3369,7 +3316,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "logging" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show last 50 lines")
 			fmt.Println("  commit        Commit logs")
 			fmt.Println("  config        Configuration logs")
@@ -3380,43 +3326,36 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "commit" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show commit history")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "time" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show current time and timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "traffic" && args[2] == "interface" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <interface>   Interface name for traffic monitoring")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "commit" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show commit history")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "time" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show current time and timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "traffic" && args[2] == "interface" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <interface>   Interface name for traffic monitoring")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "security" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          All security settings")
 			fmt.Println("  firewall [ status | rules ]")
 			fmt.Println("                Firewall configuration and status")
@@ -3426,7 +3365,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Firewall status")
 			fmt.Println("  status        Service status and statistics")
 			fmt.Println("  rules         Active firewall rules")
@@ -3434,7 +3372,6 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Fail2ban status")
 			fmt.Println("  status        Service status and jails")
 			fmt.Println("  banned        Currently banned IP addresses")
@@ -3442,13 +3379,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "traffic" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  interface     Real-time interface traffic monitoring")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "service" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show all services status")
 			fmt.Println("  ssh           SSH service configuration")
 			fmt.Println("  snmp          SNMP service status")
@@ -3456,13 +3391,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show SSH configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          SNMP status")
 			fmt.Println("  status        Agent status and uptime")
 			fmt.Println("  config        Current configuration")
@@ -3471,63 +3404,53 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "users" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          List all CLI users")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "backups" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          List all configuration backups")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "resource" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          System resource utilization")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "configuration" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Display current configuration")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "log" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show VPP log")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "logging" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show VPP logging configuration")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "version" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Show FloofOS and VPP version")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "commit" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Commit configuration")
 			fmt.Println("  comment       Add commit comment")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "commit" && args[1] == "comment" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <comment>     Commit description")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "delete" {
 			var output strings.Builder
-			output.WriteString("Possible completions:\n")
 			output.WriteString("  user <username>\n")
 			output.WriteString("                Delete CLI user\n")
 			output.WriteString("  wireguard keypair <name>\n")
@@ -3549,38 +3472,32 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "user" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <username>    Username to delete")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "wireguard" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  keypair       Delete WireGuard keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Name of keypair to delete")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Delete the specified keypair")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "service" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  ssh           Reset SSH configuration")
 			fmt.Println("  snmp          Reset SNMP configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  port          Reset SSH port to default (22)")
 			fmt.Println("  root-login    Reset root-login to default (disable)")
 			fmt.Println("  password-auth Reset password-auth to default (enable)")
@@ -3592,25 +3509,21 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <username>    Username to delete SSH keys for")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Reset to default")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Delete SSH keys for user")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Disable SNMP service")
 			fmt.Println("  community     Reset community to default (public)")
 			fmt.Println("  location      Remove location setting")
@@ -3619,26 +3532,22 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Reset to default")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "security" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  firewall rule <name>")
 			fmt.Println("                Delete firewall rule")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  rule <name>   Delete firewall rule by name")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "backup" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  export <name> [path <path>]")
 			fmt.Println("                Export backup as .tar.gz")
 			fmt.Println("  import <name> [path <path>]")
@@ -3647,41 +3556,36 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "backup" && args[1] == "export" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Backup name")
 			fmt.Println("  path          Custom export path")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "backup" && args[1] == "import" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Backup name to import")
 			fmt.Println("  path          Custom import path")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "rollback" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Rollback to previous commit")
 			fmt.Println("  <0-49>        Rollback to specific commit number")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "system" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  reboot        Reboot the system")
+			fmt.Println("  install       Install FloofOS to permanent storage")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "system" && args[1] == "reboot" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Reboot the system")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "create" {
 			var output strings.Builder
-			output.WriteString("Possible completions:\n")
 			output.WriteString("  user <username> password <password> [ssh-key <key>]\n")
 			output.WriteString("                Create new CLI user with optional SSH key\n")
 			output.WriteString("  wireguard keypair [name <name>]\n")
@@ -3699,50 +3603,42 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "create" && args[1] == "wireguard" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  keypair       Generate WireGuard keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Generate keypair with auto-generated name")
 			fmt.Println("  name          Specify keypair name")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <name>        Name for the WireGuard keypair")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Generate keypair with specified name")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <username>    Username for new CLI user")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  password      Set password for user")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <password>    Password for new user")
 			return
 		}
 
 		if len(args) >= 5 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Create user with password only")
 			fmt.Println("  ssh-key       Add SSH public key")
 			return
@@ -3755,43 +3651,36 @@ func showHelp(line string) {
 
 		if len(args) >= 1 && args[0] == "system" {
 			if len(args) == 1 {
-				fmt.Println("Possible completions:")
 				fmt.Println("  install       Install FloofOS to permanent storage")
 				return
 			}
 			if len(args) == 2 && args[1] == "install" {
-				fmt.Println("Possible completions:")
 				fmt.Println("  <cr>          Install FloofOS to disk")
 				return
 			}
 		}
 
 		if len(args) == 1 && args[0] == "configure" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Enter configuration mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "exit" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Exit current mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "end" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Exit configuration mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "quit" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Exit FloofOS CLI")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "help" {
-			fmt.Println("Possible completions:")
 			fmt.Println("  <cr>          Display help")
 			return
 		}
@@ -3801,18 +3690,15 @@ func showHelp(line string) {
 		var output strings.Builder
 		if currentMode == OperationalMode {
 			output.WriteString("\n")
-			output.WriteString("Available commands:\n")
 			output.WriteString("  configure             Enter configuration mode\n")
 			output.WriteString("  help                  Display this text\n")
 			output.WriteString("  ping                  Ping remote host\n")
 			output.WriteString("  show                  Show system information\n")
 			output.WriteString("  start shell           Start a Linux shell session\n")
-			output.WriteString("  system install        Install FloofOS to disk\n")
 			output.WriteString("  traceroute            Trace route to destination\n")
 			output.WriteString("\n")
 		} else {
 			output.WriteString("\n")
-			output.WriteString("Configuration commands:\n")
 			output.WriteString("  backup                Backup and restore operations\n")
 			output.WriteString("  commit                Commit configuration changes\n")
 			output.WriteString("  create                Create system objects\n")
@@ -6082,7 +5968,7 @@ func showBGPNeighborDetail(neighborIP string) {
 
 func showSystem() {
 	fmt.Println()
-	fmt.Println("FloofOS System Information")
+	fmt.Println("System Information")
 	fmt.Println()
 
 	floofVersion := "Unknown"
@@ -6169,25 +6055,13 @@ func showSystem() {
 		}
 	}
 
-	pvVersion := "Unknown"
-	pvCmd := exec.Command("pathvector", "version")
-	if pvOutput, err := pvCmd.CombinedOutput(); err == nil {
-		pvVersion = strings.TrimSpace(string(pvOutput))
-		if strings.Contains(pvVersion, "\n") {
-			pvVersion = strings.Split(pvVersion, "\n")[0]
-		}
-	}
-
 	fmt.Printf("FloofOS Version:      %s\n", floofVersion)
 	fmt.Printf("Hostname:             %s\n", hostname)
 	fmt.Printf("Uptime:               %s\n", uptimeStr)
 	fmt.Printf("Kernel:               %s\n", kernelVersion)
 	fmt.Printf("Load Average:         %s\n", loadAvg)
-	fmt.Println()
-	fmt.Println("---- Network Stack ----")
 	fmt.Printf("VPP:                  %s\n", vppVersion)
 	fmt.Printf("BIRD:                 %s\n", birdVersion)
-	fmt.Printf("Pathvector:           %s\n", pvVersion)
 	fmt.Println()
 }
 
@@ -6271,8 +6145,6 @@ func showResource() {
 	fmt.Println("System Resources")
 	fmt.Println()
 
-	fmt.Println("---- CPU ----")
-
 	cpuModel := "Unknown"
 	cpuCores := "Unknown"
 	cpuinfoData, err := os.ReadFile("/proc/cpuinfo")
@@ -6333,12 +6205,9 @@ func showResource() {
 		}
 	}
 
-	fmt.Printf("Model:                %s\n", cpuModel)
-	fmt.Printf("Cores:                %s\n", cpuCores)
-	fmt.Printf("Usage:                %s\n", cpuUsage)
-	fmt.Println()
-
-	fmt.Println("---- Memory ----")
+	fmt.Printf("CPU Model:                %s\n", cpuModel)
+	fmt.Printf("CPU Cores:                %s\n", cpuCores)
+	fmt.Printf("CPU Usage:                %s\n", cpuUsage)
 
 	meminfoData, err := os.ReadFile("/proc/meminfo")
 	if err == nil {
@@ -6384,10 +6253,10 @@ func showResource() {
 			}
 		}
 
-		fmt.Printf("Total:                %dGi\n", memTotal/1024)
-		fmt.Printf("Used:                 %dGi\n", memUsed/1024)
-		fmt.Printf("Free:                 %dGi\n", memFree/1024)
-		fmt.Printf("Available:            %dGi\n", memAvailable/1024)
+		fmt.Printf("Total memory:                %dGi\n", memTotal/1024)
+		fmt.Printf("Memory used:                 %dGi\n", memUsed/1024)
+		fmt.Printf("Memory Free:                 %dGi\n", memFree/1024)
+		fmt.Printf("Memory Available:            %dGi\n", memAvailable/1024)
 
 		if hugePagesTotal > 0 {
 			hugeTotalMB := hugePagesTotal * hugePagesSize
@@ -6397,9 +6266,6 @@ func showResource() {
 				hugeTotalMB, hugeUsedMB, hugeFreeMB)
 		}
 	}
-	fmt.Println()
-
-	fmt.Println("---- VPP Resources ----")
 
 	vppMemCmd := exec.Command("vppctl", "show", "memory", "main-heap", "verbose")
 	if vppMemOutput, err := vppMemCmd.CombinedOutput(); err == nil {
@@ -6443,9 +6309,6 @@ func showResource() {
 			fmt.Printf("Worker Threads:       %d\n", threadCount)
 		}
 	}
-	fmt.Println()
-
-	fmt.Println("---- Network Interfaces ----")
 
 	vppIntCmd := exec.Command("vppctl", "show", "interface")
 	if vppIntOutput, err := vppIntCmd.CombinedOutput(); err == nil {
@@ -6465,9 +6328,6 @@ func showResource() {
 
 		fmt.Printf("Total Interfaces:     %d (%d up, %d down)\n", upCount+downCount, upCount, downCount)
 	}
-	fmt.Println()
-
-	fmt.Println("---- Disk ----")
 
 	dfCmd := exec.Command("df", "-h", "/")
 	if dfOutput, err := dfCmd.CombinedOutput(); err == nil {
@@ -6475,7 +6335,7 @@ func showResource() {
 		if len(lines) >= 2 {
 			fields := strings.Fields(lines[1])
 			if len(fields) >= 5 {
-				fmt.Printf("Root Filesystem:      %s used / %s total (%s)\n",
+				fmt.Printf("[Disk] Root Filesystem:      %s used / %s total (%s)\n",
 					fields[2], fields[1], fields[4])
 			}
 		}
@@ -6564,7 +6424,6 @@ func captureAndPage(fn func()) {
 }
 
 func showTracerouteHelp() {
-	fmt.Println("Possible completions:")
 	fmt.Println("  <address>       Destination IP address or hostname")
 	fmt.Println("  asn             Show AS for each hop")
 	fmt.Println("  source          Source IP address")
