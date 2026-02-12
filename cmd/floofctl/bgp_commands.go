@@ -4753,7 +4753,7 @@ func getBGPPolicyNames() []string {
 
 func showBGPHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  accept-default              Should default routes be accepted?")
+		fmt.Println("  accept-default              Should default routes be accepted?")
 		fmt.Println("  asn <INT>                   Autonomous System Number (Required)")
 		fmt.Println("  authorized-providers <PFX> <ASN>")
 		fmt.Println("                              Map of origin ASN to authorized provider ASN list")
@@ -4799,67 +4799,67 @@ func showBGPHelp(args []string) {
 
 	switch args[0] {
 	case "asn":
-			fmt.Println("  <1-4294967295>              Autonomous System Number")
+		fmt.Println("  <1-4294967295>              Autonomous System Number")
 	case "router-id":
-			fmt.Println("  <A.B.C.D>                   Router ID in IPv4 dotted quad format")
+		fmt.Println("  <A.B.C.D>                   Router ID in IPv4 dotted quad format")
 	case "prefixes":
-			fmt.Println("  <A.B.C.D/M>                 IPv4 prefix to announce")
+		fmt.Println("  <A.B.C.D/M>                 IPv4 prefix to announce")
 		fmt.Println("  <X:X::X:X/M>                IPv6 prefix to announce")
 	case "local-communities", "origin-communities":
-			fmt.Println("  <AA,NN>                     Standard community")
+		fmt.Println("  <AA,NN>                     Standard community")
 		fmt.Println("  <AA:BB:CC>                  Large community")
 	case "prefix-communities":
 		if len(args) == 1 {
-					fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
+			fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
 			fmt.Println("  <X:X::X:X/M>                IPv6 prefix")
 		} else {
-					fmt.Println("  <AA,NN>                     Standard community")
+			fmt.Println("  <AA,NN>                     Standard community")
 			fmt.Println("  <AA:BB:CC>                  Large community")
 		}
 	case "blocklist":
-			fmt.Println("  <STR>                       ASN, prefix, or IP to block")
+		fmt.Println("  <STR>                       ASN, prefix, or IP to block")
 	case "blocklist-urls":
-			fmt.Println("  <URL>                       URL to fetch blocklist from")
+		fmt.Println("  <URL>                       URL to fetch blocklist from")
 	case "blocklist-files":
-			fmt.Println("  <PATH>                      File path to blocklist")
+		fmt.Println("  <PATH>                      File path to blocklist")
 	case "bogon-asns", "transit-asns":
-			fmt.Println("  <ASN>                       AS number")
+		fmt.Println("  <ASN>                       AS number")
 	case "authorized-providers":
 		if len(args) == 1 {
-					fmt.Println("  <A.B.C.D/M>                 Origin prefix")
+			fmt.Println("  <A.B.C.D/M>                 Origin prefix")
 		} else {
-					fmt.Println("  <ASN>                       Authorized provider ASN")
+			fmt.Println("  <ASN>                       Authorized provider ASN")
 		}
 	case "rtr-server":
-			fmt.Println("  <HOST:PORT>                 RPKI-to-router server address")
+		fmt.Println("  <HOST:PORT>                 RPKI-to-router server address")
 	case "irr-server":
-			fmt.Println("  <HOSTNAME>                  IRR server hostname")
+		fmt.Println("  <HOSTNAME>                  IRR server hostname")
 	case "irr-query-timeout", "peeringdb-query-timeout":
-			fmt.Println("  <0-3600>                    Timeout in seconds")
+		fmt.Println("  <0-3600>                    Timeout in seconds")
 	case "bgpq-args":
-			fmt.Println("  \"<ARGS>\"                    Additional bgpq4 arguments")
+		fmt.Println("  \"<ARGS>\"                    Additional bgpq4 arguments")
 	case "peeringdb-api-key":
-			fmt.Println("  \"<KEY>\"                     PeeringDB API key")
+		fmt.Println("  \"<KEY>\"                     PeeringDB API key")
 	case "peeringdb-url":
-			fmt.Println("  \"<URL>\"                     PeeringDB API URL")
+		fmt.Println("  \"<URL>\"                     PeeringDB API URL")
 	case "peeringdb-cache", "accept-default", "default-route", "merge-paths",
 		"keep-filtered", "rpki-enable", "blackhole-bogon-asns", "no-announce",
 		"no-accept", "stun":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "source4":
-			fmt.Println("  <A.B.C.D>                   Source IPv4 address")
+		fmt.Println("  <A.B.C.D>                   Source IPv4 address")
 	case "source6":
-			fmt.Println("  <X:X::X:X>                  Source IPv6 address")
+		fmt.Println("  <X:X::X:X>                  Source IPv6 address")
 	case "confederation":
-			fmt.Println("  <1-4294967295>              BGP confederation identifier")
+		fmt.Println("  <1-4294967295>              BGP confederation identifier")
 	case "raw-config":
-			fmt.Println("  \"<TEXT>\"                    BIRD configuration to inject")
+		fmt.Println("  \"<TEXT>\"                    BIRD configuration to inject")
 	case "bogons4", "bogons6":
-			fmt.Println("  <A.B.C.D/M>                 Bogon prefix")
+		fmt.Println("  <A.B.C.D/M>                 Bogon prefix")
 	case "system":
 		if len(args) == 1 {
-					fmt.Println("  kernel                      Kernel routing table configuration")
+			fmt.Println("  kernel                      Kernel routing table configuration")
 			fmt.Println("  mrt                         MRT dump configuration")
 			fmt.Println("  optimizer                   Route optimizer configuration")
 			return
@@ -4867,7 +4867,7 @@ func showBGPHelp(args []string) {
 		showBGPSystemHelp(args[1:])
 	case "policy":
 		if len(args) == 1 {
-					fmt.Println("  <NAME>                      Policy/template name")
+			fmt.Println("  <NAME>                      Policy/template name")
 			if names := getBGPPolicyNames(); len(names) > 0 {
 				for _, name := range names {
 					fmt.Printf("  %s\n", name)
@@ -4882,7 +4882,7 @@ func showBGPHelp(args []string) {
 		showBGPPolicyHelp(args[2:])
 	case "peer":
 		if len(args) == 1 {
-					fmt.Println("  <NAME>                      Peer name")
+			fmt.Println("  <NAME>                      Peer name")
 			if names := getBGPPeerNames(); len(names) > 0 {
 				for _, name := range names {
 					fmt.Printf("  %s\n", name)
@@ -4902,7 +4902,7 @@ func showBGPHelp(args []string) {
 
 func showBGPSystemHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  kernel                      Kernel routing table configuration")
+		fmt.Println("  kernel                      Kernel routing table configuration")
 		fmt.Println("  mrt                         MRT dump configuration")
 		fmt.Println("  optimizer                   Route optimizer configuration")
 		return
@@ -4911,7 +4911,7 @@ func showBGPSystemHelp(args []string) {
 	switch args[0] {
 	case "kernel":
 		if len(args) == 1 {
-					fmt.Println("  accept4 <PROTO>             List of BIRD protocols to import (IPv4)")
+			fmt.Println("  accept4 <PROTO>             List of BIRD protocols to import (IPv4)")
 			fmt.Println("  accept6 <PROTO>             List of BIRD protocols to import (IPv6)")
 			fmt.Println("  export                      Export routes to kernel routing table")
 			fmt.Println("  learn                       Should routes from kernel be learned?")
@@ -4926,43 +4926,43 @@ func showBGPSystemHelp(args []string) {
 		}
 		switch args[1] {
 		case "learn", "export", "reject-connected":
-					fmt.Println("  <cr>                        Enable (set to true)")
+			fmt.Println("  <cr>                        Enable (set to true)")
 			fmt.Println("  disable                     Disable (set to false)")
 		case "table":
-					fmt.Println("  <0-255>                     Kernel routing table ID")
+			fmt.Println("  <0-255>                     Kernel routing table ID")
 		case "scan-time":
-					fmt.Println("  <1-3600>                    Scan interval in seconds")
+			fmt.Println("  <1-3600>                    Scan interval in seconds")
 		case "accept4", "accept6", "reject4", "reject6":
-					fmt.Println("  <PROTO>                     BIRD protocol name")
+			fmt.Println("  <PROTO>                     BIRD protocol name")
 		case "statics":
 			if len(args) == 2 {
-							fmt.Println("  <A.B.C.D/M>                 Network prefix")
+				fmt.Println("  <A.B.C.D/M>                 Network prefix")
 			} else {
-							fmt.Println("  <A.B.C.D>                   Gateway address")
+				fmt.Println("  <A.B.C.D>                   Gateway address")
 			}
 		case "srd-communities":
-					fmt.Println("  <AA:NN>                     Community tag")
+			fmt.Println("  <AA:NN>                     Community tag")
 		}
 
 	case "mrt":
 		if len(args) == 1 {
-					fmt.Println("  file <PATH>                 File to store MRT dumps")
+			fmt.Println("  file <PATH>                 File to store MRT dumps")
 			fmt.Println("  interval <INT>              Number of seconds between dumps")
 			fmt.Println("  table <STR>                 Routing table to read from")
 			return
 		}
 		switch args[1] {
 		case "file":
-					fmt.Println("  <PATH>                      MRT dump file path")
+			fmt.Println("  <PATH>                      MRT dump file path")
 		case "interval":
-					fmt.Println("  <1-86400>                   Interval in seconds")
+			fmt.Println("  <1-86400>                   Interval in seconds")
 		case "table":
-					fmt.Println("  <NAME>                      Routing table name")
+			fmt.Println("  <NAME>                      Routing table name")
 		}
 
 	case "optimizer":
 		if len(args) == 1 {
-					fmt.Println("  cache-size <INT>            Probe results to store per peer")
+			fmt.Println("  cache-size <INT>            Probe results to store per peer")
 			fmt.Println("  exit-on-cache-full          Exit optimizer on cache full")
 			fmt.Println("  latency-threshold <INT>     Max allowable latency (ms)")
 			fmt.Println("  modifier <INT>              Amount to lower local pref for depreferred peers")
@@ -4977,15 +4977,15 @@ func showBGPSystemHelp(args []string) {
 		}
 		switch args[1] {
 		case "targets":
-					fmt.Println("  <A.B.C.D>                   Probe target IPv4 address")
+			fmt.Println("  <A.B.C.D>                   Probe target IPv4 address")
 			fmt.Println("  <X:X::X:X>                  Probe target IPv6 address")
 		case "latency-threshold", "modifier", "probe-count", "probe-timeout",
 			"probe-interval", "cache-size":
-					fmt.Println("  <0-65535>                   Integer value")
+			fmt.Println("  <0-65535>                   Integer value")
 		case "packet-loss-threshold":
-					fmt.Println("  <0.0-100.0>                 Packet loss percentage")
+			fmt.Println("  <0.0-100.0>                 Packet loss percentage")
 		case "probe-udp", "exit-on-cache-full":
-					fmt.Println("  <cr>                        Enable (set to true)")
+			fmt.Println("  <cr>                        Enable (set to true)")
 			fmt.Println("  disable                     Disable (set to false)")
 		}
 	}
@@ -4993,7 +4993,7 @@ func showBGPSystemHelp(args []string) {
 
 func showBGPPolicyHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  capability                      BGP capability configuration")
+		fmt.Println("  capability                      BGP capability configuration")
 		fmt.Println("  community                       BGP community configuration")
 		fmt.Println("  filter                          Route filtering configuration")
 		fmt.Println("  hook                            BIRD configuration hooks")
@@ -5028,7 +5028,7 @@ func showBGPPolicyHelp(args []string) {
 
 func showBGPPeerHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  capability                      BGP capability configuration")
+		fmt.Println("  capability                      BGP capability configuration")
 		fmt.Println("  community                       BGP community configuration")
 		fmt.Println("  description \"<STR>\"             Peer description")
 		fmt.Println("  filter                          Route filtering configuration")
@@ -5048,23 +5048,23 @@ func showBGPPeerHelp(args []string) {
 
 	switch args[0] {
 	case "policy":
-			fmt.Println("  <NAME>                      Policy/template name")
+		fmt.Println("  <NAME>                      Policy/template name")
 		if names := getBGPPolicyNames(); len(names) > 0 {
 			for _, name := range names {
 				fmt.Printf("  %s\n", name)
 			}
 		}
 	case "remote-as":
-			fmt.Println("  <1-4294967295>              Remote Autonomous System Number")
+		fmt.Println("  <1-4294967295>              Remote Autonomous System Number")
 	case "neighbor":
-			fmt.Println("  <A.B.C.D>                   Neighbor IPv4 address")
+		fmt.Println("  <A.B.C.D>                   Neighbor IPv4 address")
 		fmt.Println("  <X:X::X:X>                  Neighbor IPv6 address")
 	case "description":
-			fmt.Println("  \"<TEXT>\"                    Peer description")
+		fmt.Println("  \"<TEXT>\"                    Peer description")
 	case "tags":
-			fmt.Println("  <TAG>                       Peer tag")
+		fmt.Println("  <TAG>                       Peer tag")
 	case "shutdown":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "session":
 		showBGPSessionHelp(args[1:])
@@ -5091,7 +5091,7 @@ func showBGPPeerHelp(args []string) {
 
 func showBGPSessionHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  bfd                         Should BFD be enabled?")
+		fmt.Println("  bfd                         Should BFD be enabled?")
 		fmt.Println("  direct                      Specify that the neighbor is directly connected")
 		fmt.Println("  listen4 <IPv4>              IPv4 BGP listen address")
 		fmt.Println("  listen6 <IPv6>              IPv6 BGP listen address")
@@ -5105,22 +5105,22 @@ func showBGPSessionHelp(args []string) {
 
 	switch args[0] {
 	case "password":
-			fmt.Println("  \"<TEXT>\"                    BGP MD5 password")
+		fmt.Println("  \"<TEXT>\"                    BGP MD5 password")
 	case "multihop", "passive", "direct", "bfd":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "listen4":
-			fmt.Println("  <A.B.C.D>                   IPv4 listen address")
+		fmt.Println("  <A.B.C.D>                   IPv4 listen address")
 	case "listen6":
-			fmt.Println("  <X:X::X:X>                  IPv6 listen address")
+		fmt.Println("  <X:X::X:X>                  IPv6 listen address")
 	case "local-port", "neighbor-port":
-			fmt.Println("  <1-65535>                   TCP port number")
+		fmt.Println("  <1-65535>                   TCP port number")
 	}
 }
 
 func showBGPPeerRouteHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  export-next-hop <IP>        Rewrite BGP next hop before announcing")
+		fmt.Println("  export-next-hop <IP>        Rewrite BGP next hop before announcing")
 		fmt.Println("  import-next-hop <IP>        Rewrite BGP next hop before importing")
 		fmt.Println("  set-local-pref              Should an explicit local pref be set?")
 		showBGPRouteHelp(nil)
@@ -5129,13 +5129,13 @@ func showBGPPeerRouteHelp(args []string) {
 
 	switch args[0] {
 	case "import-next-hop":
-			fmt.Println("  <A.B.C.D>                   IPv4 next hop address")
+		fmt.Println("  <A.B.C.D>                   IPv4 next hop address")
 		fmt.Println("  <X:X::X:X>                  IPv6 next hop address")
 	case "export-next-hop":
-			fmt.Println("  <A.B.C.D>                   IPv4 next hop address")
+		fmt.Println("  <A.B.C.D>                   IPv4 next hop address")
 		fmt.Println("  <X:X::X:X>                  IPv6 next hop address")
 	case "set-local-pref":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	default:
 		showBGPRouteHelp(args)
@@ -5144,7 +5144,7 @@ func showBGPPeerRouteHelp(args []string) {
 
 func showBGPRouteHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  allow-local-as              Should routes originated by the local ASN be accepted?")
+		fmt.Println("  allow-local-as              Should routes originated by the local ASN be accepted?")
 		fmt.Println("  announce-all                Should all routes be exported to this peer?")
 		fmt.Println("  announce-default            Should a default route be exported to this peer?")
 		fmt.Println("  announce-originated         Should locally originated routes be announced?")
@@ -5169,33 +5169,33 @@ func showBGPRouteHelp(args []string) {
 	}
 	switch args[0] {
 	case "local-pref", "local-pref4", "local-pref6", "default-local-pref":
-			fmt.Println("  <0-65535>                   Local preference value")
+		fmt.Println("  <0-65535>                   Local preference value")
 	case "allow-local-as", "remove-private-asns", "prefer-older-routes",
 		"announce-default", "announce-originated", "announce-all",
 		"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
 		"clear-path", "set-local-pref":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "prepends":
-			fmt.Println("  <0-10>                      Number of times to prepend")
+		fmt.Println("  <0-10>                      Number of times to prepend")
 	case "prepend-path":
-			fmt.Println("  <ASN>                       AS number to prepend")
+		fmt.Println("  <ASN>                       AS number to prepend")
 	case "transit-lock":
-			fmt.Println("  <ASN>                       Required transit AS number")
+		fmt.Println("  <ASN>                       Required transit AS number")
 	case "as-prefs":
 		if len(args) == 1 {
-					fmt.Println("  <ASN>                       AS number")
+			fmt.Println("  <ASN>                       AS number")
 		} else {
-					fmt.Println("  <0-65535>                   Local preference value")
+			fmt.Println("  <0-65535>                   Local preference value")
 		}
 	case "import-next-hop", "export-next-hop":
-			fmt.Println("  <IP>                        IP address for next-hop rewrite")
+		fmt.Println("  <IP>                        IP address for next-hop rewrite")
 	}
 }
 
 func showBGPCommunityHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  add-on-export <TAG>         List of communities to add to all exported routes")
+		fmt.Println("  add-on-export <TAG>         List of communities to add to all exported routes")
 		fmt.Println("  add-on-import <TAG>         List of communities to add to all imported routes")
 		fmt.Println("  allow-blackhole-community   Allow sending routes with blackhole community?")
 		fmt.Println("  announce <TAG>              Announce all routes matching these communities")
@@ -5212,31 +5212,31 @@ func showBGPCommunityHelp(args []string) {
 	}
 	switch args[0] {
 	case "add-on-import", "add-on-export", "announce", "remove-communities":
-			fmt.Println("  <AA:NN>                     Community tag")
+		fmt.Println("  <AA:NN>                     Community tag")
 	case "remove-all-communities":
-			fmt.Println("  <ASN>                       AS number")
+		fmt.Println("  <ASN>                       AS number")
 	case "prefix-communities":
 		if len(args) == 1 {
-					fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
+			fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
 			fmt.Println("  <X:X::X:X/M>                IPv6 prefix")
 		} else {
-					fmt.Println("  <AA:NN>                     Community tag")
+			fmt.Println("  <AA:NN>                     Community tag")
 		}
 	case "interpret-communities", "allow-blackhole-community", "blackhole-in", "blackhole-out":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "community-prefs":
 		if len(args) == 1 {
-					fmt.Println("  <AA:NN>                     Community tag")
+			fmt.Println("  <AA:NN>                     Community tag")
 		} else {
-					fmt.Println("  <0-65535>                   Local preference value")
+			fmt.Println("  <0-65535>                   Local preference value")
 		}
 	}
 }
 
 func showBGPFilterHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  as-set <STR>                Peer's as-set for filtering")
+		fmt.Println("  as-set <STR>                Peer's as-set for filtering")
 		fmt.Println("  as-set-members <ASN>        AS set members (For filter-as-set)")
 		fmt.Println("  dont-announce <CIDR>        Don't announce these prefixes to the peer")
 		fmt.Println("  dont-receive <CIDR>         Don't receive these prefixes from the peer")
@@ -5264,21 +5264,21 @@ func showBGPFilterHelp(args []string) {
 		"filter-transit-asns", "filter-as-set", "filter-blocklist",
 		"filter-prefix-length", "filter-max-prefix", "filter-never-via-route-servers",
 		"filter-aspa", "strict-rpki", "irr-accept-child-prefixes":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "dont-announce", "only-announce", "prefixes", "dont-receive", "only-receive":
-			fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
+		fmt.Println("  <A.B.C.D/M>                 IPv4 prefix")
 		fmt.Println("  <X:X::X:X/M>                IPv6 prefix")
 	case "as-set":
-			fmt.Println("  <NAME>                      AS set name")
+		fmt.Println("  <NAME>                      AS set name")
 	case "as-set-members":
-			fmt.Println("  <ASN>                       AS number")
+		fmt.Println("  <ASN>                       AS number")
 	}
 }
 
 func showBGPLimitHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  auto-as-set                 Get as-set automatically from PeeringDB")
+		fmt.Println("  auto-as-set                 Get as-set automatically from PeeringDB")
 		fmt.Println("  auto-as-set-members         Get AS set members automatically from peer IRR")
 		fmt.Println("  auto-import-limits          Get import limits automatically from PeeringDB")
 		fmt.Println("  export-limit-violation <STR>")
@@ -5298,21 +5298,21 @@ func showBGPLimitHelp(args []string) {
 	switch args[0] {
 	case "import-limit4", "import-limit6", "receive-limit4", "receive-limit6",
 		"export-limit4", "export-limit6":
-			fmt.Println("  <0-10000000>                Maximum prefix count")
+		fmt.Println("  <0-10000000>                Maximum prefix count")
 	case "import-limit-violation", "receive-limit-violation", "export-limit-violation":
-			fmt.Println("  block                       Block new routes")
+		fmt.Println("  block                       Block new routes")
 		fmt.Println("  disable                     Disable the session")
 		fmt.Println("  restart                     Restart the session")
 		fmt.Println("  warn                        Log a warning")
 	case "auto-import-limits", "auto-as-set", "auto-as-set-members":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	}
 }
 
 func showBGPSecurityHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  enforce-first-as            Accept routes only if first AS equals peer ASN")
+		fmt.Println("  enforce-first-as            Accept routes only if first AS equals peer ASN")
 		fmt.Println("  enforce-peer-nexthop        Accept routes only if next hop equals peer IP")
 		fmt.Println("  force-peer-nexthop          Rewrite nexthop to peer address")
 		fmt.Println("  ttl-security                RFC 5082 Generalized TTL Security Mechanism")
@@ -5320,14 +5320,14 @@ func showBGPSecurityHelp(args []string) {
 	}
 	switch args[0] {
 	case "enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	}
 }
 
 func showBGPRoleHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  confederation-member        Should this peer be a member of local confederation?")
+		fmt.Println("  confederation-member        Should this peer be a member of local confederation?")
 		fmt.Println("  require-roles               Require RFC 9234 BGP roles")
 		fmt.Println("  role <STR>                  RFC 9234 Local BGP role")
 		fmt.Println("  route-reflector             Set this peer as a route reflector")
@@ -5336,10 +5336,10 @@ func showBGPRoleHelp(args []string) {
 	}
 	switch args[0] {
 	case "route-reflector", "route-server", "confederation-member", "require-roles":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	case "role":
-			fmt.Println("  customer                    Customer role")
+		fmt.Println("  customer                    Customer role")
 		fmt.Println("  peer                        Peer role")
 		fmt.Println("  provider                    Provider role")
 		fmt.Println("  rs                          Route server role")
@@ -5349,7 +5349,7 @@ func showBGPRoleHelp(args []string) {
 
 func showBGPCapabilityHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  add-path-rx                 Enable BGP additional paths on import")
+		fmt.Println("  add-path-rx                 Enable BGP additional paths on import")
 		fmt.Println("  add-path-tx                 Enable BGP additional paths on export")
 		fmt.Println("  advertise-hostname          Advertise hostname capability")
 		fmt.Println("  disable-after-error         Disable peer after error")
@@ -5360,14 +5360,14 @@ func showBGPCapabilityHelp(args []string) {
 	switch args[0] {
 	case "add-path-tx", "add-path-rx", "honor-graceful-shutdown", "mp-unicast-46",
 		"advertise-hostname", "disable-after-error":
-			fmt.Println("  <cr>                        Enable (set to true)")
+		fmt.Println("  <cr>                        Enable (set to true)")
 		fmt.Println("  disable                     Disable (set to false)")
 	}
 }
 
 func showBGPHookHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  post-import-filter \"<STR>\" Config to add after filtering section of import")
+		fmt.Println("  post-import-filter \"<STR>\" Config to add after filtering section of import")
 		fmt.Println("  pre-export \"<STR>\"          Config to add before export policy")
 		fmt.Println("  pre-export-final \"<STR>\"   Config to add after export policy before final term")
 		fmt.Println("  pre-import-accept \"<STR>\"  Config to add before final accept term import")
@@ -5378,13 +5378,13 @@ func showBGPHookHelp(args []string) {
 	switch args[0] {
 	case "session-global", "pre-import-filter", "post-import-filter",
 		"pre-import-accept", "pre-export", "pre-export-final":
-			fmt.Println("  \"<TEXT>\"                    BIRD configuration code")
+		fmt.Println("  \"<TEXT>\"                    BIRD configuration code")
 	}
 }
 
 func showDeleteBGPHelp(args []string) {
 	if len(args) == 0 {
-			fmt.Println("  accept-default              Remove accept-default flag")
+		fmt.Println("  accept-default              Remove accept-default flag")
 		if bgpConfig != nil && bgpConfig.Global.ASN > 0 {
 			fmt.Printf("  asn %d                    Remove ASN configuration\n", bgpConfig.Global.ASN)
 		} else {
@@ -5436,7 +5436,7 @@ func showDeleteBGPHelp(args []string) {
 	switch args[0] {
 	case "policy":
 		if len(args) == 1 {
-					fmt.Println("  <NAME>                      Policy name")
+			fmt.Println("  <NAME>                      Policy name")
 			if names := getBGPPolicyNames(); len(names) > 0 {
 				for _, name := range names {
 					fmt.Printf("  %s\n", name)
@@ -5445,7 +5445,7 @@ func showDeleteBGPHelp(args []string) {
 			return
 		}
 		if len(args) == 2 {
-					fmt.Println("  <cr>                        Delete entire policy")
+			fmt.Println("  <cr>                        Delete entire policy")
 			fmt.Println("  capability                  Delete capability option")
 			fmt.Println("  community                   Delete community option")
 			fmt.Println("  filter                      Delete filter option")
@@ -5461,7 +5461,7 @@ func showDeleteBGPHelp(args []string) {
 			policy := lookupBGPEntity("policy", policyName)
 			switch args[2] {
 			case "announce":
-							if policy != nil && len(policy.Announce) > 0 {
+				if policy != nil && len(policy.Announce) > 0 {
 					for _, v := range policy.Announce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5469,7 +5469,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "dont-announce":
-							if policy != nil && len(policy.DontAnnounce) > 0 {
+				if policy != nil && len(policy.DontAnnounce) > 0 {
 					for _, v := range policy.DontAnnounce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5477,7 +5477,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "only-announce":
-							if policy != nil && len(policy.OnlyAnnounce) > 0 {
+				if policy != nil && len(policy.OnlyAnnounce) > 0 {
 					for _, v := range policy.OnlyAnnounce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5485,7 +5485,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "add-on-import":
-							if policy != nil && len(policy.AddOnImport) > 0 {
+				if policy != nil && len(policy.AddOnImport) > 0 {
 					for _, v := range policy.AddOnImport {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5493,7 +5493,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "add-on-export":
-							if policy != nil && len(policy.AddOnExport) > 0 {
+				if policy != nil && len(policy.AddOnExport) > 0 {
 					for _, v := range policy.AddOnExport {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5501,7 +5501,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "remove-communities":
-							if policy != nil && len(policy.RemoveCommunities) > 0 {
+				if policy != nil && len(policy.RemoveCommunities) > 0 {
 					for _, v := range policy.RemoveCommunities {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5509,7 +5509,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "dont-receive":
-							if policy != nil && len(policy.DontReceive) > 0 {
+				if policy != nil && len(policy.DontReceive) > 0 {
 					for _, v := range policy.DontReceive {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5517,7 +5517,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "only-receive":
-							if policy != nil && len(policy.OnlyReceive) > 0 {
+				if policy != nil && len(policy.OnlyReceive) > 0 {
 					for _, v := range policy.OnlyReceive {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5525,7 +5525,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "transit-lock":
-							if policy != nil && len(policy.TransitLock) > 0 {
+				if policy != nil && len(policy.TransitLock) > 0 {
 					for _, v := range policy.TransitLock {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5533,7 +5533,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <STR>                       Entry to remove")
 				}
 			case "prepend-path":
-							if policy != nil && len(policy.PrependPath) > 0 {
+				if policy != nil && len(policy.PrependPath) > 0 {
 					for _, v := range policy.PrependPath {
 						fmt.Printf("  %d\n", v)
 					}
@@ -5541,7 +5541,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                       ASN to remove")
 				}
 			case "as-prefs":
-							if policy != nil && len(policy.ASPrefs) > 0 {
+				if policy != nil && len(policy.ASPrefs) > 0 {
 					for asn, pref := range policy.ASPrefs {
 						fmt.Printf("  %d (pref: %d)\n", asn, pref)
 					}
@@ -5549,7 +5549,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                       ASN to remove")
 				}
 			case "prefix-communities":
-							if policy != nil && len(policy.PrefixCommunities) > 0 {
+				if policy != nil && len(policy.PrefixCommunities) > 0 {
 					for k := range policy.PrefixCommunities {
 						fmt.Printf("  %s\n", k)
 					}
@@ -5557,7 +5557,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "community-prefs":
-							if policy != nil && len(policy.CommunityPrefs) > 0 {
+				if policy != nil && len(policy.CommunityPrefs) > 0 {
 					for k, v := range policy.CommunityPrefs {
 						fmt.Printf("  %s (pref: %d)\n", k, v)
 					}
@@ -5625,7 +5625,7 @@ func showDeleteBGPHelp(args []string) {
 
 	case "peer":
 		if len(args) == 1 {
-					fmt.Println("  <NAME>                      Peer name")
+			fmt.Println("  <NAME>                      Peer name")
 			if names := getBGPPeerNames(); len(names) > 0 {
 				for _, name := range names {
 					fmt.Printf("  %s\n", name)
@@ -5635,7 +5635,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 		if len(args) == 2 {
 			peerName := args[1]
-					fmt.Println("  <cr>                        Delete entire peer")
+			fmt.Println("  <cr>                        Delete entire peer")
 			fmt.Println("  capability                  Delete capability option")
 			fmt.Println("  community                   Delete community option")
 			fmt.Println("  description                 Remove description")
@@ -5674,7 +5674,7 @@ func showDeleteBGPHelp(args []string) {
 			peer := lookupBGPEntity("peer", peerName)
 			switch args[2] {
 			case "neighbor":
-							if peer != nil && len(peer.Neighbors) > 0 {
+				if peer != nil && len(peer.Neighbors) > 0 {
 					for _, n := range peer.Neighbors {
 						fmt.Printf("  %s\n", n)
 					}
@@ -5682,7 +5682,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <IP>                        Neighbor IP address")
 				}
 			case "tags":
-							if peer != nil && len(peer.Tags) > 0 {
+				if peer != nil && len(peer.Tags) > 0 {
 					for _, t := range peer.Tags {
 						fmt.Printf("  %s\n", t)
 					}
@@ -5690,7 +5690,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <STR>                       Tag to remove")
 				}
 			case "announce":
-							if peer != nil && len(peer.Announce) > 0 {
+				if peer != nil && len(peer.Announce) > 0 {
 					for _, v := range peer.Announce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5698,7 +5698,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "dont-announce":
-							if peer != nil && len(peer.DontAnnounce) > 0 {
+				if peer != nil && len(peer.DontAnnounce) > 0 {
 					for _, v := range peer.DontAnnounce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5706,7 +5706,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "only-announce":
-							if peer != nil && len(peer.OnlyAnnounce) > 0 {
+				if peer != nil && len(peer.OnlyAnnounce) > 0 {
 					for _, v := range peer.OnlyAnnounce {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5714,7 +5714,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "add-on-import":
-							if peer != nil && len(peer.AddOnImport) > 0 {
+				if peer != nil && len(peer.AddOnImport) > 0 {
 					for _, v := range peer.AddOnImport {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5722,7 +5722,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "add-on-export":
-							if peer != nil && len(peer.AddOnExport) > 0 {
+				if peer != nil && len(peer.AddOnExport) > 0 {
 					for _, v := range peer.AddOnExport {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5730,7 +5730,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "remove-communities":
-							if peer != nil && len(peer.RemoveCommunities) > 0 {
+				if peer != nil && len(peer.RemoveCommunities) > 0 {
 					for _, v := range peer.RemoveCommunities {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5738,7 +5738,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <TAG>                       Community to remove")
 				}
 			case "dont-receive":
-							if peer != nil && len(peer.DontReceive) > 0 {
+				if peer != nil && len(peer.DontReceive) > 0 {
 					for _, v := range peer.DontReceive {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5746,7 +5746,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "only-receive":
-							if peer != nil && len(peer.OnlyReceive) > 0 {
+				if peer != nil && len(peer.OnlyReceive) > 0 {
 					for _, v := range peer.OnlyReceive {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5754,7 +5754,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "prefixes":
-							if peer != nil && len(peer.Prefixes) > 0 {
+				if peer != nil && len(peer.Prefixes) > 0 {
 					for _, v := range peer.Prefixes {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5762,7 +5762,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "transit-lock":
-							if peer != nil && len(peer.TransitLock) > 0 {
+				if peer != nil && len(peer.TransitLock) > 0 {
 					for _, v := range peer.TransitLock {
 						fmt.Printf("  %s\n", v)
 					}
@@ -5770,7 +5770,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <STR>                       Entry to remove")
 				}
 			case "prepend-path":
-							if peer != nil && len(peer.PrependPath) > 0 {
+				if peer != nil && len(peer.PrependPath) > 0 {
 					for _, v := range peer.PrependPath {
 						fmt.Printf("  %d\n", v)
 					}
@@ -5778,7 +5778,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                       ASN to remove")
 				}
 			case "as-set-members":
-							if peer != nil && len(peer.ASSetMembers) > 0 {
+				if peer != nil && len(peer.ASSetMembers) > 0 {
 					for _, v := range peer.ASSetMembers {
 						fmt.Printf("  %d\n", v)
 					}
@@ -5786,7 +5786,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                       ASN to remove")
 				}
 			case "as-prefs":
-							if peer != nil && len(peer.ASPrefs) > 0 {
+				if peer != nil && len(peer.ASPrefs) > 0 {
 					for asn, pref := range peer.ASPrefs {
 						fmt.Printf("  %d (pref: %d)\n", asn, pref)
 					}
@@ -5794,7 +5794,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                       ASN to remove")
 				}
 			case "prefix-communities":
-							if peer != nil && len(peer.PrefixCommunities) > 0 {
+				if peer != nil && len(peer.PrefixCommunities) > 0 {
 					for k := range peer.PrefixCommunities {
 						fmt.Printf("  %s\n", k)
 					}
@@ -5802,7 +5802,7 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                      Prefix to remove")
 				}
 			case "community-prefs":
-							if peer != nil && len(peer.CommunityPrefs) > 0 {
+				if peer != nil && len(peer.CommunityPrefs) > 0 {
 					for k, v := range peer.CommunityPrefs {
 						fmt.Printf("  %s (pref: %d)\n", k, v)
 					}
@@ -5870,7 +5870,7 @@ func showDeleteBGPHelp(args []string) {
 
 	case "system":
 		if len(args) == 1 {
-					fmt.Println("  kernel                      Delete kernel configuration")
+			fmt.Println("  kernel                      Delete kernel configuration")
 			fmt.Println("  mrt                         Delete MRT configuration")
 			fmt.Println("  optimizer                   Delete optimizer configuration")
 			return
@@ -5878,7 +5878,7 @@ func showDeleteBGPHelp(args []string) {
 		if len(args) >= 2 {
 			switch args[1] {
 			case "kernel":
-							fmt.Println("  learn, export, table, scan-time, reject-connected,")
+				fmt.Println("  learn, export, table, scan-time, reject-connected,")
 				fmt.Println("  accept4, accept6, reject4, reject6, statics, srd-communities")
 				if bgpConfig != nil && bgpConfig.Global.Kernel != nil {
 					k := bgpConfig.Global.Kernel
@@ -5920,7 +5920,7 @@ func showDeleteBGPHelp(args []string) {
 					}
 				}
 			case "optimizer":
-							fmt.Println("  targets, latency-threshold, packet-loss-threshold, modifier,")
+				fmt.Println("  targets, latency-threshold, packet-loss-threshold, modifier,")
 				fmt.Println("  probe-count, probe-timeout, probe-interval, cache-size, probe-udp, exit-on-cache-full")
 				if bgpConfig != nil && bgpConfig.Global.Optimizer != nil && len(bgpConfig.Global.Optimizer.Targets) > 0 {
 					fmt.Println("  Current targets:")
@@ -5929,7 +5929,7 @@ func showDeleteBGPHelp(args []string) {
 					}
 				}
 			case "mrt":
-							if bgpConfig != nil && bgpConfig.Global.MRT != nil && len(bgpConfig.Global.MRT) > 0 {
+				if bgpConfig != nil && bgpConfig.Global.MRT != nil && len(bgpConfig.Global.MRT) > 0 {
 					fmt.Println("  Configured MRT names:")
 					for name := range bgpConfig.Global.MRT {
 						fmt.Printf("    %s\n", name)
@@ -5941,7 +5941,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "prefixes":
-			if bgpConfig != nil && len(bgpConfig.Global.Prefixes) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.Prefixes) > 0 {
 			for _, v := range bgpConfig.Global.Prefixes {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5950,7 +5950,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "local-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.LocalCommunities) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.LocalCommunities) > 0 {
 			for _, v := range bgpConfig.Global.LocalCommunities {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5959,7 +5959,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "origin-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.OriginCommunities) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.OriginCommunities) > 0 {
 			for _, v := range bgpConfig.Global.OriginCommunities {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5968,7 +5968,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "blocklist":
-			if bgpConfig != nil && len(bgpConfig.Global.Blocklist) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.Blocklist) > 0 {
 			for _, v := range bgpConfig.Global.Blocklist {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5977,7 +5977,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "blocklist-urls":
-			if bgpConfig != nil && len(bgpConfig.Global.BlocklistURLs) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.BlocklistURLs) > 0 {
 			for _, v := range bgpConfig.Global.BlocklistURLs {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5986,7 +5986,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "blocklist-files":
-			if bgpConfig != nil && len(bgpConfig.Global.BlocklistFiles) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.BlocklistFiles) > 0 {
 			for _, v := range bgpConfig.Global.BlocklistFiles {
 				fmt.Printf("  %s\n", v)
 			}
@@ -5995,7 +5995,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "bogon-asns":
-			if bgpConfig != nil && len(bgpConfig.Global.BogonASNs) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.BogonASNs) > 0 {
 			for _, v := range bgpConfig.Global.BogonASNs {
 				fmt.Printf("  %d\n", v)
 			}
@@ -6004,7 +6004,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "transit-asns":
-			if bgpConfig != nil && len(bgpConfig.Global.TransitASNs) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.TransitASNs) > 0 {
 			for _, v := range bgpConfig.Global.TransitASNs {
 				fmt.Printf("  %d\n", v)
 			}
@@ -6013,7 +6013,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "bogons4":
-			if bgpConfig != nil && len(bgpConfig.Global.Bogons4) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.Bogons4) > 0 {
 			for _, v := range bgpConfig.Global.Bogons4 {
 				fmt.Printf("  %s\n", v)
 			}
@@ -6022,7 +6022,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "bogons6":
-			if bgpConfig != nil && len(bgpConfig.Global.Bogons6) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.Bogons6) > 0 {
 			for _, v := range bgpConfig.Global.Bogons6 {
 				fmt.Printf("  %s\n", v)
 			}
@@ -6031,7 +6031,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "prefix-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.PrefixCommunities) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.PrefixCommunities) > 0 {
 			for k := range bgpConfig.Global.PrefixCommunities {
 				fmt.Printf("  %s\n", k)
 			}
@@ -6040,7 +6040,7 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "authorized-providers":
-			if bgpConfig != nil && len(bgpConfig.Global.AuthorizedProviders) > 0 {
+		if bgpConfig != nil && len(bgpConfig.Global.AuthorizedProviders) > 0 {
 			for k := range bgpConfig.Global.AuthorizedProviders {
 				fmt.Printf("  %s\n", k)
 			}
@@ -6049,19 +6049,19 @@ func showDeleteBGPHelp(args []string) {
 		}
 
 	case "asn":
-			if bgpConfig != nil && bgpConfig.Global.ASN > 0 {
+		if bgpConfig != nil && bgpConfig.Global.ASN > 0 {
 			fmt.Printf("  %d                        Current ASN\n", bgpConfig.Global.ASN)
 		}
 		fmt.Println("  <cr>")
 
 	case "router-id":
-			if bgpConfig != nil && bgpConfig.Global.RouterID != "" {
+		if bgpConfig != nil && bgpConfig.Global.RouterID != "" {
 			fmt.Printf("  %s                   Current Router ID\n", bgpConfig.Global.RouterID)
 		}
 		fmt.Println("  <cr>")
 
 	default:
-			fmt.Println("  <cr>")
+		fmt.Println("  <cr>")
 	}
 }
 
@@ -6233,7 +6233,7 @@ func showDeleteGroupHelp(group, entityType, entityName string) {
 	case "hook":
 		showDeletePeerHookHelp(entityType, entityName)
 	default:
-			fmt.Println("  <cr>")
+		fmt.Println("  <cr>")
 	}
 }
 
