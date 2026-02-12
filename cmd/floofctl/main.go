@@ -458,23 +458,29 @@ var completionTree = map[string][]string{
 	"show vxlan": {
 		"tunnel",
 	},
-	"show protocols": {
-		"all",
-	},
+	"show protocols":     {"all"},
+	"show protocols all": {},
 	"show route": {
-		"all",
-		"count",
-		"export",
-		"filter",
-		"for",
-		"import",
-		"primary",
-		"protocol",
-		"table",
-		"where",
+		"all", "community", "count", "export", "filter", "filtered", "for", "in", "import",
+		"noexport", "origin-as", "preexport", "primary", "protocol", "rpki", "stats",
+		"table", "transit-as", "where",
 	},
-	"show route protocol": {},
-	"show route table":    {},
+	"show route origin-as":  {},
+	"show route transit-as": {},
+	"show route community":  {},
+	"show route rpki":       {"valid", "invalid", "unknown"},
+	"show route for":          {"all"},
+	"show route in":           {"all"},
+	"show route table":        {"all"},
+	"show route filter":       {"all"},
+	"show route where":        {"all"},
+	"show route export":       {"table", "all"},
+	"show route import":       {"table", "all"},
+	"show route preexport":    {"all"},
+	"show route noexport":     {"all"},
+	"show route protocol":     {"all"},
+	"show route export table": {},
+	"show route import table": {},
 	"show ospf":           {},
 	"show symbols":        {},
 	"system": {
@@ -543,7 +549,6 @@ var completionTree = map[string][]string{
 	"set": {
 		"hostname",
 		"all",
-		"protocol",
 		"system",
 		"security",
 		"service",
@@ -592,9 +597,6 @@ var completionTree = map[string][]string{
 	},
 	"set service snmp contact": {
 		"<string>",
-	},
-	"set protocol": {
-		"bgp",
 	},
 	"set interface": {
 		"state",
@@ -687,13 +689,6 @@ var completionTree = map[string][]string{
 		"logging",
 	},
 	"set system logging": {
-		"enable",
-		"disable",
-	},
-	"set protocol bgp": {
-		"logging",
-	},
-	"set protocol bgp logging": {
 		"enable",
 		"disable",
 	},
@@ -966,6 +961,7 @@ var completionTree = map[string][]string{
 		"contact",
 	},
 	"clear": {
+		"bgp",
 		"counters",
 		"errors",
 		"hardware",
@@ -977,6 +973,8 @@ var completionTree = map[string][]string{
 		"acl",
 		"logging",
 	},
+	"clear bgp":      {"peer"},
+	"clear bgp peer": {"<peer-name>"},
 	"enable":  {},
 	"disable": {},
 	"test": {
@@ -1428,9 +1426,21 @@ func processCommandInstantHelp(input string) bool {
 		}
 		if len(args) >= 4 && args[2] == "peer" {
 			peerName := args[3]
-			if len(args) >= 5 && args[4] == "summary" {
-				showBGPPeerDetail(peerName)
-				return false
+			if len(args) >= 5 {
+				switch args[4] {
+				case "summary":
+					showBGPPeerDetail(peerName)
+					return false
+				case "advertised-routes":
+					showBGPPeerAdvertisedRoutes(peerName)
+					return false
+				case "received-routes":
+					showBGPPeerReceivedRoutes(peerName)
+					return false
+				case "rejected-routes":
+					showBGPPeerRejectedRoutes(peerName)
+					return false
+				}
 			}
 			showBGPPeer(peerName)
 			return false
@@ -1538,6 +1548,10 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
+	if handleCustomBIRDCommand(args) {
+		return false
+	}
+
 	if isBIRDCommand(line) {
 		executeBIRD(args)
 	} else if isFloofOSCommand(line) {
@@ -1602,6 +1616,25 @@ func completer(line string) []string {
 		if len(peerNames) > 0 {
 			candidates = append(peerNames, "<peer-name>")
 		}
+	}
+
+	if contextKey == "show bgp peer" || contextKey == "clear bgp peer" {
+		peerNames := getBGPPeerNames()
+		if len(peerNames) > 0 {
+			candidates = append(peerNames, "<peer-name>")
+		}
+	}
+
+	if len(words) >= 4 && words[0] == "show" && words[1] == "bgp" && words[2] == "peer" {
+		candidates = []string{"summary", "advertised-routes", "received-routes", "rejected-routes"}
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) >= 4 && words[0] == "clear" && words[1] == "bgp" && words[2] == "peer" {
+		candidates = []string{"soft", "hard"}
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
 	}
 
 	if contextKey == "set bgp policy" || contextKey == "delete bgp policy" {
@@ -2781,9 +2814,21 @@ func processCommand(line string, liner *liner.State) bool {
 		}
 		if len(args) >= 4 && args[2] == "peer" {
 			peerName := args[3]
-			if len(args) >= 5 && args[4] == "summary" {
-				showBGPPeerDetail(peerName)
-				return false
+			if len(args) >= 5 {
+				switch args[4] {
+				case "summary":
+					showBGPPeerDetail(peerName)
+					return false
+				case "advertised-routes":
+					showBGPPeerAdvertisedRoutes(peerName)
+					return false
+				case "received-routes":
+					showBGPPeerReceivedRoutes(peerName)
+					return false
+				case "rejected-routes":
+					showBGPPeerRejectedRoutes(peerName)
+					return false
+				}
 			}
 			showBGPPeer(peerName)
 			return false
@@ -2868,6 +2913,10 @@ func processCommand(line string, liner *liner.State) bool {
 
 	if isPolicerCommand(args) {
 		handlePolicerCommand(args)
+		return false
+	}
+
+	if handleCustomBIRDCommand(args) {
 		return false
 	}
 
@@ -3144,23 +3193,6 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "set" && args[1] == "protocol" {
-			fmt.Println("  bgp           BGP routing protocol")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "protocol" && args[2] == "bgp" {
-			fmt.Println("  <cr>          Edit BGP configuration")
-			fmt.Println("  logging       BGP log viewer control")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "protocol" && args[2] == "bgp" && args[3] == "logging" {
-			fmt.Println("  disable       Disable BGP log viewer")
-			fmt.Println("  enable        Enable BGP log viewer")
-			return
-		}
-
 		if len(args) == 2 && args[0] == "set" && args[1] == "hostname" {
 			fmt.Println("  <hostname>    New hostname for this router")
 			return
@@ -3271,8 +3303,11 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("  <cr>          Show peer status")
-			fmt.Println("  summary       Show detailed peer info from BIRD")
+			fmt.Println("  <cr>              Show peer status")
+			fmt.Println("  summary           Show detailed peer info from BIRD")
+			fmt.Println("  advertised-routes Show routes advertised to this peer")
+			fmt.Println("  received-routes   Show routes received from this peer")
+			fmt.Println("  rejected-routes   Show routes rejected from this peer")
 			return
 		}
 
@@ -3295,6 +3330,181 @@ func showHelp(line string) {
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "summary" {
 			fmt.Println("  <cr>          Show BGP peer summary")
+			return
+		}
+
+		if len(args) == 2 && args[0] == "show" && args[1] == "route" {
+			fmt.Println("  <prefix>          Show routes for specific network")
+			fmt.Println("  all               Show all route attributes")
+			fmt.Println("  community         Show routes matching a BGP community")
+			fmt.Println("  count             Show only route count")
+			fmt.Println("  export            Show routes exported to protocol")
+			fmt.Println("  filter            Filter routes by named filter")
+			fmt.Println("  filtered          Show filtered routes")
+			fmt.Println("  for               Show route for specific destination")
+			fmt.Println("  in                Show all prefixes covered by prefix")
+			fmt.Println("  import            Show import table routes")
+			fmt.Println("  noexport          Show routes rejected by export filter")
+			fmt.Println("  origin-as         Show routes originated by a specific AS")
+			fmt.Println("  preexport         Show pre-export routes for protocol")
+			fmt.Println("  primary           Show only primary/selected routes")
+			fmt.Println("  protocol          Show routes from specific protocol")
+			fmt.Println("  rpki              Show routes by RPKI validation status")
+			fmt.Println("  stats             Show route statistics")
+			fmt.Println("  table             Select routing table")
+			fmt.Println("  transit-as        Show routes transiting a specific AS")
+			fmt.Println("  where             Filter routes by condition")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "for" {
+			fmt.Println("  <prefix|ip>       Destination prefix or IP address")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "in" {
+			fmt.Println("  <prefix>          Network prefix")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "table" {
+			fmt.Println("  <name>            Routing table name (e.g. master4, master6)")
+			fmt.Println("  all               All routing tables")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "protocol" {
+			fmt.Println("  <name>            Protocol name")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "export" {
+			fmt.Println("  <protocol>        Protocol name")
+			fmt.Println("  table             Show export channel table")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "import" {
+			fmt.Println("  table             Show import channel table")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "filter" {
+			fmt.Println("  <name>            Filter name")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "where" {
+			fmt.Println("  <condition>       Filter condition")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "preexport" {
+			fmt.Println("  <protocol>        Protocol name")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "noexport" {
+			fmt.Println("  <protocol>        Protocol name")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "origin-as" {
+			fmt.Println("  <asn>             Autonomous System Number (origin AS)")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "origin-as" {
+			fmt.Println("  <cr>              Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "transit-as" {
+			fmt.Println("  <asn>             Autonomous System Number (transit AS)")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "transit-as" {
+			fmt.Println("  <cr>              Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "community" {
+			fmt.Println("  <community>       Standard (A:B) or Large (A:B:C) community value")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "community" {
+			fmt.Println("  <cr>              Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
+			fmt.Println("  valid             Show routes with RPKI valid status")
+			fmt.Println("  invalid           Show routes with RPKI invalid status")
+			fmt.Println("  unknown           Show routes with RPKI unknown status")
+			fmt.Println("  <prefix>          Validate a specific prefix against ROA")
+			return
+		}
+
+		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
+			if args[3] == "valid" || args[3] == "invalid" || args[3] == "unknown" {
+				fmt.Println("  <cr>              Execute command")
+			} else {
+				fmt.Println("  <asn>             Origin AS number to validate against ROA")
+			}
+			return
+		}
+
+		if len(args) == 5 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
+			fmt.Println("  <cr>              Execute command")
+			return
+		}
+
+		if len(args) >= 4 && args[0] == "show" && args[1] == "route" {
+			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  all               Show all route attributes")
+			return
+		}
+
+		if len(args) == 2 && args[0] == "show" && args[1] == "protocols" {
+			fmt.Println("  <cr>              Show routing protocol summary")
+			fmt.Println("  all               Show routing protocol details")
+			fmt.Println("  <protocol>        Show specific protocol")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "protocols" && args[2] == "all" {
+			fmt.Println("  <cr>              Show all protocol details")
+			fmt.Println("  <protocol>        Show specific protocol details")
+			return
+		}
+
+		if len(args) == 2 && args[0] == "clear" && args[1] == "bgp" {
+			fmt.Println("  peer              Clear BGP peer session")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
+			peerNames := getBGPPeerNames()
+			if len(peerNames) > 0 {
+				for _, name := range peerNames {
+					fmt.Printf("  %s\n", name)
+				}
+			} else {
+				fmt.Println("  <peer-name>       Name of BGP peer")
+			}
+			return
+		}
+
+		if len(args) == 4 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
+			fmt.Println("  soft              Refresh routes without dropping the session")
+			fmt.Println("  hard              Restart the BGP session (traffic impact)")
+			return
+		}
+
+		if len(args) == 5 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
+			fmt.Println("  <cr>              Execute command")
 			return
 		}
 
@@ -4431,26 +4641,6 @@ func executeFloofOS(line string) {
 					}
 				} else {
 					fmt.Println("Usage: set all logging <enable|disable>")
-				}
-			} else {
-				fmt.Printf("unknown input `%s?'\n", args[2])
-			}
-		} else if args[1] == "protocol" {
-			if len(args) >= 3 && args[2] == "bgp" {
-				if len(args) >= 4 && args[3] == "logging" {
-					if len(args) < 5 {
-						fmt.Println("Usage: set protocol bgp logging <enable|disable>")
-						return
-					}
-					if args[4] == "enable" {
-						setLogBGPEnable()
-					} else if args[4] == "disable" {
-						setLogBGPDisable()
-					} else {
-						fmt.Println("Usage: set protocol bgp logging <enable|disable>")
-					}
-				} else {
-					fmt.Printf("unknown input `%s?'\n", args[3])
 				}
 			} else {
 				fmt.Printf("unknown input `%s?'\n", args[2])
@@ -5701,7 +5891,7 @@ func isFloofOSCommand(line string) bool {
 
 	if firstWord == "set" && len(args) >= 2 {
 		secondWord := args[1]
-		if secondWord == "protocol" || secondWord == "bgp" || secondWord == "hostname" ||
+		if secondWord == "bgp" || secondWord == "hostname" ||
 			secondWord == "security" || secondWord == "service" ||
 			secondWord == "all" {
 			return true
@@ -5874,6 +6064,353 @@ func showBGPPeerDetail(peerName string) {
 		}
 
 		cleaned := cleanBIRDOutput(string(detailOutput))
+		allOutput.WriteString(cleaned)
+	}
+	printWithPager(allOutput.String())
+}
+
+func handleCustomBIRDCommand(args []string) bool {
+	if len(args) >= 4 && args[0] == "show" && args[1] == "route" && args[2] == "origin-as" {
+		showRouteOriginAS(args[3])
+		return true
+	}
+
+	if len(args) >= 4 && args[0] == "show" && args[1] == "route" && args[2] == "transit-as" {
+		showRouteTransitAS(args[3])
+		return true
+	}
+
+	if len(args) >= 4 && args[0] == "show" && args[1] == "route" && args[2] == "community" {
+		showRouteCommunity(args[3])
+		return true
+	}
+
+	if len(args) >= 4 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
+		if len(args) == 5 {
+			showRouteRPKICheck(args[3], args[4])
+			return true
+		}
+		showRouteRPKIStatus(args[3])
+		return true
+	}
+
+	if len(args) >= 5 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
+		peerName := args[3]
+		switch args[4] {
+		case "soft":
+			clearBGPPeerSoft(peerName)
+			return true
+		case "hard":
+			clearBGPPeerHard(peerName)
+			return true
+		}
+	}
+
+	return false
+}
+
+func executeBIRDRaw(birdCmd string) (string, error) {
+	cmdArgs := append([]string{"netns", "exec", "dataplane", "birdc"}, strings.Fields(birdCmd)...)
+	cmd := exec.Command("ip", cmdArgs...)
+	output, err := cmd.CombinedOutput()
+	return string(output), err
+}
+
+func showRouteOriginAS(asn string) {
+	if _, err := strconv.Atoi(asn); err != nil {
+		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		return
+	}
+	birdCmd := fmt.Sprintf("show route where bgp_path.last = %s all", asn)
+	output, err := executeBIRDRaw(birdCmd)
+
+	if len(output) > 0 {
+		cleaned := cleanBIRDOutput(output)
+		printWithPager(cleaned)
+	}
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error executing BIRD command: %v\n", err)
+	}
+}
+
+func showRouteTransitAS(asn string) {
+	if _, err := strconv.Atoi(asn); err != nil {
+		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		return
+	}
+	birdCmd := fmt.Sprintf("show route where bgp_path ~ [ %s ] all", asn)
+	output, err := executeBIRDRaw(birdCmd)
+
+	if len(output) > 0 {
+		cleaned := cleanBIRDOutput(output)
+		printWithPager(cleaned)
+	}
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error executing BIRD command: %v\n", err)
+	}
+}
+
+func showRouteCommunity(tag string) {
+	parts := strings.Split(tag, ":")
+	var birdCmd string
+
+	if len(parts) == 3 {
+		birdCmd = fmt.Sprintf("show route where (%s, %s, %s) ~ bgp_large_community all", parts[0], parts[1], parts[2])
+	} else if len(parts) == 2 {
+		birdCmd = fmt.Sprintf("show route where (%s, %s) ~ bgp_community all", parts[0], parts[1])
+	} else {
+		commaParts := strings.SplitN(tag, ",", 2)
+		if len(commaParts) == 2 {
+			birdCmd = fmt.Sprintf("show route where (%s, %s) ~ bgp_community all", commaParts[0], commaParts[1])
+		} else {
+			fmt.Println("Error: Invalid community format")
+			fmt.Println("  Standard community: A:B or A,B   (e.g. 65000:100)")
+			fmt.Println("  Large community:    A:B:C        (e.g. 65000:100:200)")
+			return
+		}
+	}
+
+	output, err := executeBIRDRaw(birdCmd)
+
+	if len(output) > 0 {
+		cleaned := cleanBIRDOutput(output)
+		printWithPager(cleaned)
+	}
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error executing BIRD command: %v\n", err)
+	}
+}
+
+func showRouteRPKIStatus(status string) {
+	var roaConst string
+	switch strings.ToLower(status) {
+	case "valid":
+		roaConst = "ROA_VALID"
+	case "invalid":
+		roaConst = "ROA_INVALID"
+	case "unknown":
+		roaConst = "ROA_UNKNOWN"
+	default:
+		fmt.Printf("Error: Invalid RPKI status '%s'\n", status)
+		fmt.Println("  Valid options: valid, invalid, unknown")
+		return
+	}
+
+	birdCmd := fmt.Sprintf("show route where (net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = %s) || (net.type = NET_IP6 && roa_check(rpki6, net, bgp_path.last) = %s) all", roaConst, roaConst)
+	output, err := executeBIRDRaw(birdCmd)
+
+	if len(output) > 0 {
+		cleaned := cleanBIRDOutput(output)
+		printWithPager(cleaned)
+	}
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error executing BIRD command: %v\n", err)
+	}
+}
+
+func showRouteRPKICheck(prefix string, asn string) {
+	if _, err := strconv.Atoi(asn); err != nil {
+		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		return
+	}
+
+	roaTable := "rpki4"
+	if strings.Contains(prefix, ":") {
+		roaTable = "rpki6"
+	}
+
+	birdCmd := fmt.Sprintf("eval roa_check(%s, %s, %s)", roaTable, prefix, asn)
+	output, err := executeBIRDRaw(birdCmd)
+
+	if err != nil && len(output) == 0 {
+		fmt.Printf("Error executing BIRD command: %v\n", err)
+		return
+	}
+
+	result := strings.TrimSpace(output)
+	re := regexp.MustCompile(`\(enum 35\)(\d+)`)
+	matches := re.FindStringSubmatch(result)
+
+	if len(matches) >= 2 {
+		var statusText string
+		switch matches[1] {
+		case "0":
+			statusText = "UNKNOWN"
+		case "1":
+			statusText = "VALID"
+		case "2":
+			statusText = "INVALID"
+		default:
+			statusText = fmt.Sprintf("UNKNOWN_VALUE(%s)", matches[1])
+		}
+		fmt.Printf("RPKI validation for %s origin AS%s: %s\n", prefix, asn, statusText)
+	} else {
+		cleaned := cleanBIRDOutput(result)
+		fmt.Print(cleaned)
+	}
+}
+
+func clearBGPPeerSoft(peerName string) {
+	protocols := findMatchingBIRDProtocols(peerName)
+	if len(protocols) == 0 {
+		return
+	}
+
+	for _, proto := range protocols {
+		cmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "reload", proto)
+		output, err := cmd.CombinedOutput()
+
+		if len(output) > 0 {
+			cleaned := cleanBIRDOutput(string(output))
+			fmt.Print(cleaned)
+		}
+		if err != nil && len(output) == 0 {
+			fmt.Printf("Error reloading protocol %s: %v\n", proto, err)
+		}
+	}
+}
+
+func clearBGPPeerHard(peerName string) {
+	protocols := findMatchingBIRDProtocols(peerName)
+	if len(protocols) == 0 {
+		return
+	}
+
+	for _, proto := range protocols {
+		cmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "restart", proto)
+		output, err := cmd.CombinedOutput()
+
+		if len(output) > 0 {
+			cleaned := cleanBIRDOutput(string(output))
+			fmt.Print(cleaned)
+		}
+		if err != nil && len(output) == 0 {
+			fmt.Printf("Error restarting protocol %s: %v\n", proto, err)
+		}
+	}
+}
+
+func findMatchingBIRDProtocols(peerName string) []string {
+	cmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "protocols")
+	output, err := cmd.CombinedOutput()
+
+	if err != nil {
+		fmt.Printf("Error: BIRD command failed: %v\n", err)
+		fmt.Println("Make sure BIRD is running in dataplane namespace")
+		return nil
+	}
+
+	lines := strings.Split(string(output), "\n")
+	var matchingProtocols []string
+
+	peerUpper := strings.ToUpper(peerName)
+	peerNoDash := strings.ReplaceAll(peerUpper, "-", "")
+	peerWithUnderscore := strings.ReplaceAll(peerUpper, "-", "_")
+
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 1 {
+			continue
+		}
+		protoName := fields[0]
+		protoUpper := strings.ToUpper(protoName)
+
+		if strings.Contains(protoUpper, peerNoDash) || strings.Contains(protoUpper, peerWithUnderscore) || strings.Contains(protoUpper, peerUpper) {
+			found := false
+			for _, p := range matchingProtocols {
+				if p == protoName {
+					found = true
+					break
+				}
+			}
+			if !found {
+				matchingProtocols = append(matchingProtocols, protoName)
+			}
+		}
+	}
+
+	if len(matchingProtocols) == 0 {
+		fmt.Printf("No BIRD protocol matching '%s' found\n", peerName)
+		fmt.Println("Note: BIRD protocol names follow pattern: PEERNAME_AS{asn}_v{4|6}")
+		fmt.Println("      Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
+	}
+
+	return matchingProtocols
+}
+
+func showBGPPeerAdvertisedRoutes(peerName string) {
+	protocols := findMatchingBIRDProtocols(peerName)
+	if len(protocols) == 0 {
+		return
+	}
+
+	var allOutput strings.Builder
+	for i, proto := range protocols {
+		if i > 0 {
+			allOutput.WriteString("\n---\n\n")
+		}
+		routeCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "route", "export", proto, "all")
+		routeOutput, routeErr := routeCmd.CombinedOutput()
+
+		if routeErr != nil {
+			allOutput.WriteString(fmt.Sprintf("Error getting advertised routes for %s: %v\n", proto, routeErr))
+			continue
+		}
+
+		cleaned := cleanBIRDOutput(string(routeOutput))
+		allOutput.WriteString(fmt.Sprintf("Advertised routes for %s:\n", proto))
+		allOutput.WriteString(cleaned)
+	}
+	printWithPager(allOutput.String())
+}
+
+func showBGPPeerReceivedRoutes(peerName string) {
+	protocols := findMatchingBIRDProtocols(peerName)
+	if len(protocols) == 0 {
+		return
+	}
+
+	var allOutput strings.Builder
+	for i, proto := range protocols {
+		if i > 0 {
+			allOutput.WriteString("\n---\n\n")
+		}
+		routeCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "route", "protocol", proto, "all")
+		routeOutput, routeErr := routeCmd.CombinedOutput()
+
+		if routeErr != nil {
+			allOutput.WriteString(fmt.Sprintf("Error getting received routes for %s: %v\n", proto, routeErr))
+			continue
+		}
+
+		cleaned := cleanBIRDOutput(string(routeOutput))
+		allOutput.WriteString(fmt.Sprintf("Received routes for %s:\n", proto))
+		allOutput.WriteString(cleaned)
+	}
+	printWithPager(allOutput.String())
+}
+
+func showBGPPeerRejectedRoutes(peerName string) {
+	protocols := findMatchingBIRDProtocols(peerName)
+	if len(protocols) == 0 {
+		return
+	}
+
+	var allOutput strings.Builder
+	for i, proto := range protocols {
+		if i > 0 {
+			allOutput.WriteString("\n---\n\n")
+		}
+		routeCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "route", "filtered", "protocol", proto, "all")
+		routeOutput, routeErr := routeCmd.CombinedOutput()
+
+		if routeErr != nil {
+			allOutput.WriteString(fmt.Sprintf("Error getting rejected routes for %s: %v\n", proto, routeErr))
+			continue
+		}
+
+		cleaned := cleanBIRDOutput(string(routeOutput))
+		allOutput.WriteString(fmt.Sprintf("Rejected routes for %s:\n", proto))
 		allOutput.WriteString(cleaned)
 	}
 	printWithPager(allOutput.String())
