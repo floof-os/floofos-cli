@@ -1195,13 +1195,6 @@ func main() {
 			loginMethod = "Console"
 		}
 
-		activeSessionsCmd := exec.Command("bash", "-c", "loginctl list-sessions --no-legend 2>/dev/null | wc -l")
-		sessionsOutput, _ := activeSessionsCmd.Output()
-		activeSessions := strings.TrimSpace(string(sessionsOutput))
-		if activeSessions == "" || activeSessions == "0" {
-			activeSessions = "1"
-		}
-
 		lastLoginCmd := exec.Command("bash", "-c", fmt.Sprintf("last -1 %s 2>/dev/null | head -1 | awk '{print $4, $5, $6, $7}'", loginUser))
 		lastLoginOutput, _ := lastLoginCmd.Output()
 		lastLogin := strings.TrimSpace(string(lastLoginOutput))
@@ -1214,9 +1207,7 @@ func main() {
 			}
 		}
 
-		fmt.Printf("Welcome %s (%s)\n", loginUser, loginMethod)
-		fmt.Printf("Sessions: %s active  Last login: %s\n", activeSessions, lastLogin)
-		fmt.Println()
+		fmt.Printf("Welcome %s (%s) Last login: %s\n", loginUser, loginMethod, lastLogin)
 	}
 
 	if err := system.RunFirstBootSetup(); err != nil {
@@ -3689,16 +3680,13 @@ func showHelp(line string) {
 	if baseCmd == "" {
 		var output strings.Builder
 		if currentMode == OperationalMode {
-			output.WriteString("\n")
 			output.WriteString("  configure             Enter configuration mode\n")
 			output.WriteString("  help                  Display this text\n")
 			output.WriteString("  ping                  Ping remote host\n")
 			output.WriteString("  show                  Show system information\n")
 			output.WriteString("  start shell           Start a Linux shell session\n")
 			output.WriteString("  traceroute            Trace route to destination\n")
-			output.WriteString("\n")
 		} else {
-			output.WriteString("\n")
 			output.WriteString("  backup                Backup and restore operations\n")
 			output.WriteString("  commit                Commit configuration changes\n")
 			output.WriteString("  create                Create system objects\n")
