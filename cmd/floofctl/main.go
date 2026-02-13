@@ -1160,7 +1160,7 @@ func main() {
 		}
 
 		fmt.Println("   ______          ___ ____  ____")
-		fmt.Println("  / __/ /__                               ___  / _// __ \\/ __/")
+		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
 		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
 		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
 		fmt.Printf("--- %s  https://floofos.io\n", floofVersion)
