@@ -130,9 +130,6 @@ var completionTree = map[string][]string{
 		"test",
 		"lcp",
 		"linux-cp",
-		"restart",
-		"down",
-		"up",
 		"debug",
 		"dump",
 	},
@@ -167,7 +164,6 @@ var completionTree = map[string][]string{
 		"interface",
 		"ip",
 		"ip6",
-		"linux-cp",
 		"bond",
 		"bridge", "bridge-domain",
 		"vxlan",
@@ -213,11 +209,8 @@ var completionTree = map[string][]string{
 		"plugins",
 		"l2fib",
 		"l2fwd",
-		"ethernet",
 		"protocols",
 		"route",
-		"ospf",
-		"rip",
 		"static",
 		"kernel",
 		"babel",
@@ -231,7 +224,6 @@ var completionTree = map[string][]string{
 	"show interface": {
 		"addr",
 		"rx-placement",
-		"rx-mode",
 	},
 	"show hardware-interfaces": {},
 	"show runtime":             {},
@@ -1168,7 +1160,7 @@ func main() {
 		}
 
 		fmt.Println("   ______          ___ ____  ____")
-		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
+		fmt.Println("  / __/ /__                               ___  / _// __ \\/ __/")
 		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
 		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
 		fmt.Printf("--- %s  https://floofos.io\n", floofVersion)
@@ -2939,15 +2931,15 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "set" {
 			var output strings.Builder
-			output.WriteString("  all           Global configuration\n")
-			output.WriteString("  bgp           BGP routing protocol configuration\n")
-			output.WriteString("  hostname      System hostname\n")
-			output.WriteString("  protocol      Routing protocol configuration\n")
+			output.WriteString("  all                                     Global configuration\n")
+			output.WriteString("  bgp                                     BGP routing protocol configuration\n")
+			output.WriteString("  hostname                                System hostname\n")
+			output.WriteString("  protocol                                Routing protocol configuration\n")
 			output.WriteString("  security [ firewall | fail2ban ]\n")
-			output.WriteString("                Security and access control\n")
+			output.WriteString("                                          Security and access control\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
-			output.WriteString("                Service configuration\n")
-			output.WriteString("  system        System configuration\n")
+			output.WriteString("                                          Service configuration\n")
+			output.WriteString("  system                                  System configuration\n")
 			vppCmd := exec.Command("vppctl", "set", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -2972,164 +2964,164 @@ func showHelp(line string) {
 
 		if len(args) >= 1 && args[0] == "edit" {
 			if len(args) == 1 {
-				fmt.Println("  bgp           Edit BGP configuration")
+				fmt.Println("  bgp                                     Edit BGP configuration")
 				return
 			}
 			if len(args) >= 2 && args[1] == "bgp" {
-				fmt.Println("  raw           Edit /etc/pathvector.yml directly")
+				fmt.Println("  raw                                     Edit /etc/pathvector.yml directly")
 				return
 			}
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "service" {
-			fmt.Println("  ssh           SSH server configuration")
-			fmt.Println("  snmp          SNMP agent configuration")
+			fmt.Println("  ssh                                     SSH server configuration")
+			fmt.Println("  snmp                                    SNMP agent configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
 			fmt.Println("  port <1-65535>")
-			fmt.Println("                SSH port (default: 22)")
+			fmt.Println("                                          SSH port (default: 22)")
 			fmt.Println("  root-login [ enable | disable ]")
-			fmt.Println("                Root login permission (default: disable)")
+			fmt.Println("                                          Root login permission (default: disable)")
 			fmt.Println("  password-auth [ enable | disable ]")
-			fmt.Println("                Password authentication (default: enable)")
+			fmt.Println("                                          Password authentication (default: enable)")
 			fmt.Println("  listen-address <ip>")
-			fmt.Println("                Listen address (default: 0.0.0.0, ::)")
+			fmt.Println("                                          Listen address (default: 0.0.0.0, ::)")
 			fmt.Println("  key <username> <public-key>")
-			fmt.Println("                Add SSH public key for user")
+			fmt.Println("                                          Add SSH public key for user")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "port" {
-			fmt.Println("  <1-65535>     SSH port number")
+			fmt.Println("  <1-65535>                               SSH port number")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "root-login" {
-			fmt.Println("  enable        Allow root login")
-			fmt.Println("  disable       Deny root login")
+			fmt.Println("  enable                                  Allow root login")
+			fmt.Println("  disable                                 Deny root login")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "password-auth" {
-			fmt.Println("  enable        Enable password authentication")
-			fmt.Println("  disable       Disable password authentication (key-only)")
+			fmt.Println("  enable                                  Enable password authentication")
+			fmt.Println("  disable                                 Disable password authentication (key-only)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "listen-address" {
-			fmt.Println("  <ip-address>  IP address to listen on")
+			fmt.Println("  <ip-address>                            IP address to listen on")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <username>    Username to add SSH key for")
+			fmt.Println("  <username>                              Username to add SSH key for")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <public-key>  SSH public key (ssh-rsa/ssh-ed25519 ...)")
+			fmt.Println("  <public-key>                            SSH public key (ssh-rsa/ssh-ed25519 ...)")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>          Apply configuration")
+			fmt.Println("  <cr>                                    Apply configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  enable        Enable SNMP agent")
-			fmt.Println("  disable       Disable SNMP agent")
+			fmt.Println("  enable                                  Enable SNMP agent")
+			fmt.Println("  disable                                 Disable SNMP agent")
 			fmt.Println("  community <string>")
-			fmt.Println("                SNMP community string (default: public)")
+			fmt.Println("                                          SNMP community string (default: public)")
 			fmt.Println("  location <string>")
-			fmt.Println("                System location")
+			fmt.Println("                                          System location")
 			fmt.Println("  contact <string>")
-			fmt.Println("                System contact")
+			fmt.Println("                                          System contact")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "enable" {
-			fmt.Println("  <cr>          Enable SNMP agent")
+			fmt.Println("  <cr>                                    Enable SNMP agent")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "disable" {
-			fmt.Println("  <cr>          Disable SNMP agent")
+			fmt.Println("  <cr>                                    Disable SNMP agent")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "community" {
-			fmt.Println("  <string>      SNMP community string")
+			fmt.Println("  <string>                                SNMP community string")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "location" {
-			fmt.Println("  <string>      System location description")
+			fmt.Println("  <string>                                System location description")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "contact" {
-			fmt.Println("  <string>      System contact email/name")
+			fmt.Println("  <string>                                System contact email/name")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>          Apply configuration")
+			fmt.Println("  <cr>                                    Apply configuration")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "start" {
-			fmt.Println("  shell         Start a Linux shell session")
+			fmt.Println("  shell                                   Start a Linux shell session")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "start" && args[1] == "shell" {
-			fmt.Println("  <cr>          Start Linux shell")
+			fmt.Println("  <cr>                                    Start Linux shell")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "all" {
-			fmt.Println("  logging       Logging control")
+			fmt.Println("  logging                                 Logging control")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "all" && args[2] == "logging" {
-			fmt.Println("  disable       Disable all logging systems")
-			fmt.Println("  enable        Enable all logging systems")
+			fmt.Println("  disable                                 Disable all logging systems")
+			fmt.Println("  enable                                  Enable all logging systems")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "security" {
 			fmt.Println("  firewall [ enable | disable | rule ]")
-			fmt.Println("                Firewall configuration (nftables)")
+			fmt.Println("                                          Firewall configuration (nftables)")
 			fmt.Println("  fail2ban [ enable | disable | maxretry ]")
-			fmt.Println("                Intrusion prevention system")
+			fmt.Println("                                          Intrusion prevention system")
 			fmt.Println("  rate-limit ssh <connections-per-minute>")
-			fmt.Println("                SSH connection rate limiting")
+			fmt.Println("                                          SSH connection rate limiting")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  enable                           Enable firewall")
-			fmt.Println("  disable                          Disable firewall")
+			fmt.Println("  enable                                  Enable firewall")
+			fmt.Println("  disable                                 Disable firewall")
 			fmt.Println("  rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "enable" {
-			fmt.Println("  <cr>          Enable firewall")
+			fmt.Println("  <cr>                                    Enable firewall")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "disable" {
-			fmt.Println("  <cr>          Disable firewall")
+			fmt.Println("  <cr>                                    Disable firewall")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("  <name>        Unique rule name")
+			fmt.Println("  <name>                                  Unique rule name")
 			return
 		}
 
@@ -3137,10 +3129,10 @@ func showHelp(line string) {
 			fmt.Println("Usage: set security firewall rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
 			fmt.Println()
 			fmt.Println("Parameters:")
-			fmt.Println("  protocol      tcp or udp")
-			fmt.Println("  port          Port number (1-65535)")
-			fmt.Println("  src-address   Source IP/CIDR (optional)")
-			fmt.Println("  action        accept or drop")
+			fmt.Println("  protocol                                tcp or udp")
+			fmt.Println("  port                                    Port number (1-65535)")
+			fmt.Println("  src-address                             Source IP/CIDR (optional)")
+			fmt.Println("  action                                  accept or drop")
 			fmt.Println()
 			fmt.Println("Examples:")
 			fmt.Println("  set security firewall rule web protocol tcp port 80 action accept")
@@ -3149,102 +3141,102 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("  enable                    Enable fail2ban")
-			fmt.Println("  disable                   Disable fail2ban")
-			fmt.Println("  maxretry <number>         Maximum retry attempts (default: 3)")
-			fmt.Println("  bantime <seconds>         Ban duration in seconds (default: 600)")
+			fmt.Println("  enable                                  Enable fail2ban")
+			fmt.Println("  disable                                 Disable fail2ban")
+			fmt.Println("  maxretry <number>                       Maximum retry attempts (default: 3)")
+			fmt.Println("  bantime <seconds>                       Ban duration in seconds (default: 600)")
 			fmt.Println("  jail <name> [enable|disable]")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "enable" {
-			fmt.Println("  <cr>          Enable fail2ban")
+			fmt.Println("  <cr>                                    Enable fail2ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "disable" {
-			fmt.Println("  <cr>          Disable fail2ban")
+			fmt.Println("  <cr>                                    Disable fail2ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("  <number>      Maximum login attempts before ban")
+			fmt.Println("  <number>                                Maximum login attempts before ban")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("  <seconds>     Ban duration in seconds")
+			fmt.Println("  <seconds>                               Ban duration in seconds")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("  <name>        Unique rule name")
+			fmt.Println("  <name>                                  Unique rule name")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("  <number>      Maximum login attempts before ban (default: 3)")
+			fmt.Println("  <number>                                Maximum login attempts before ban (default: 3)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("  <seconds>     Ban duration in seconds (default: 600)")
+			fmt.Println("  <seconds>                               Ban duration in seconds (default: 600)")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "hostname" {
-			fmt.Println("  <hostname>    New hostname for this router")
+			fmt.Println("  <hostname>                              New hostname for this router")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "system" {
-			fmt.Println("  clock         Manual time configuration")
-			fmt.Println("  logging       Audit log control")
-			fmt.Println("  ntp           NTP server configuration")
-			fmt.Println("  time-zone     Timezone configuration")
+			fmt.Println("  clock                                   Manual time configuration")
+			fmt.Println("  logging                                 Audit log control")
+			fmt.Println("  ntp                                     NTP server configuration")
+			fmt.Println("  time-zone                               Timezone configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "time-zone" {
-			fmt.Println("  <timezone>    Timezone")
+			fmt.Println("  <timezone>                              Timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "clock" {
-			fmt.Println("  <time>        Time in format YYYY-MM-DD HH:MM:SS")
+			fmt.Println("  <time>                                  Time in format YYYY-MM-DD HH:MM:SS")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
-			fmt.Println("  disable       Disable audit logging")
-			fmt.Println("  enable        Enable audit logging")
+			fmt.Println("  disable                                 Disable audit logging")
+			fmt.Println("  enable                                  Enable audit logging")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "set" && args[1] == "system" && args[2] == "ntp" {
-			fmt.Println("  server        Add NTP server")
+			fmt.Println("  server                                  Add NTP server")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "set" && args[1] == "system" && args[2] == "ntp" && args[3] == "server" {
-			fmt.Println("  <hostname>    NTP server address")
+			fmt.Println("  <hostname>                              NTP server address")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "show" {
 			var output strings.Builder
-			output.WriteString("  <cr>          Display current configuration\n")
-			output.WriteString("  backups       Show all backups\n")
-			output.WriteString("  configuration Current configuration\n")
-			output.WriteString("  protocol      Routing protocol information\n")
-			output.WriteString("  resource      System resources\n")
-			output.WriteString("  security      Security and access control\n")
-			output.WriteString("  snmp          SNMP agent status\n")
-			output.WriteString("  system        System information\n")
-			output.WriteString("  traffic       Interface traffic\n")
-			output.WriteString("  users         CLI users\n")
+			output.WriteString("  <cr>                                    Display current configuration\n")
+			output.WriteString("  backups                                 Show all backups\n")
+			output.WriteString("  configuration                           Current configuration\n")
+			output.WriteString("  protocol                                Routing protocol information\n")
+			output.WriteString("  resource                                System resources\n")
+			output.WriteString("  security                                Security and access control\n")
+			output.WriteString("  snmp                                    SNMP agent status\n")
+			output.WriteString("  system                                  System information\n")
+			output.WriteString("  traffic                                 Interface traffic\n")
+			output.WriteString("  users                                   CLI users\n")
 			output.WriteString("  wireguard keypair [<name>] | keypairs\n")
-			output.WriteString("                WireGuard keypairs\n")
+			output.WriteString("                                          WireGuard keypairs\n")
 			vppCmd := exec.Command("vppctl", "show", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -3260,32 +3252,32 @@ func showHelp(line string) {
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "wireguard" {
 			fmt.Println("  keypair <name>")
-			fmt.Println("                Show specific WireGuard keypair")
-			fmt.Println("  keypairs      Show all WireGuard keypairs")
+			fmt.Println("                                          Show specific WireGuard keypair")
+			fmt.Println("  keypairs                                Show all WireGuard keypairs")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <name>        Name of keypair to show")
+			fmt.Println("  <name>                                  Name of keypair to show")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <cr>          Show the specified keypair")
+			fmt.Println("  <cr>                                    Show the specified keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypairs" {
-			fmt.Println("  <cr>          Show all WireGuard keypairs")
+			fmt.Println("  <cr>                                    Show all WireGuard keypairs")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "bgp" {
-			fmt.Println("  <cr>          BGP peer summary")
-			fmt.Println("  summary       BGP peer summary")
-			fmt.Println("  peer          Show specific BGP peer")
-			fmt.Println("  neighbor      Show BGP neighbor by IP")
-			fmt.Println("  logging       BGP routing logs")
+			fmt.Println("  <cr>                                    BGP peer summary")
+			fmt.Println("  summary                                 BGP peer summary")
+			fmt.Println("  peer                                    Show specific BGP peer")
+			fmt.Println("  neighbor                                Show BGP neighbor by IP")
+			fmt.Println("  logging                                 BGP routing logs")
 			return
 		}
 
@@ -3296,191 +3288,218 @@ func showHelp(line string) {
 					fmt.Printf("  %s\n", name)
 				}
 			} else {
-				fmt.Println("  <peer-name>   Name of BGP peer")
+				fmt.Println("  <peer-name>                             Name of BGP peer")
 			}
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("  <cr>              Show peer status")
-			fmt.Println("  summary           Show detailed peer info from BIRD")
+			fmt.Println("  <cr>                                    Show peer status")
+			fmt.Println("  summary                                 Show detailed peer info from BIRD")
 			fmt.Println("  advertised-routes Show routes advertised to this peer")
-			fmt.Println("  received-routes   Show routes received from this peer")
-			fmt.Println("  rejected-routes   Show routes rejected from this peer")
+			fmt.Println("  received-routes                         Show routes received from this peer")
+			fmt.Println("  rejected-routes                         Show routes rejected from this peer")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("  <ip-address>  IP address of BGP neighbor")
+			fmt.Println("  <ip-address>                            IP address of BGP neighbor")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("  <cr>          Show neighbor status")
-			fmt.Println("  summary       Show detailed neighbor info from BIRD")
+			fmt.Println("  <cr>                                    Show neighbor status")
+			fmt.Println("  summary                                 Show detailed neighbor info from BIRD")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "logging" {
-			fmt.Println("  <cr>          Show last 100 lines")
-			fmt.Println("  last          Show last N lines")
+			fmt.Println("  <cr>                                    Show last 100 lines")
+			fmt.Println("  last                                    Show last N lines")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "summary" {
-			fmt.Println("  <cr>          Show BGP peer summary")
+			fmt.Println("  <cr>                                    Show BGP peer summary")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "route" {
-			fmt.Println("  <prefix>          Show routes for specific network")
-			fmt.Println("  all               Show all route attributes")
-			fmt.Println("  community         Show routes matching a BGP community")
-			fmt.Println("  count             Show only route count")
-			fmt.Println("  export            Show routes exported to protocol")
-			fmt.Println("  filter            Filter routes by named filter")
-			fmt.Println("  filtered          Show filtered routes")
-			fmt.Println("  for               Show route for specific destination")
-			fmt.Println("  in                Show all prefixes covered by prefix")
-			fmt.Println("  import            Show import table routes")
-			fmt.Println("  noexport          Show routes rejected by export filter")
-			fmt.Println("  origin-as         Show routes originated by a specific AS")
-			fmt.Println("  preexport         Show pre-export routes for protocol")
-			fmt.Println("  primary           Show only primary/selected routes")
-			fmt.Println("  protocol          Show routes from specific protocol")
-			fmt.Println("  rpki              Show routes by RPKI validation status")
-			fmt.Println("  stats             Show route statistics")
-			fmt.Println("  table             Select routing table")
-			fmt.Println("  transit-as        Show routes transiting a specific AS")
-			fmt.Println("  where             Filter routes by condition")
+			fmt.Println("  <prefix>                                Show routes for specific network")
+			fmt.Println("  all                                     Show all route attributes")
+			fmt.Println("  community                               Show routes matching a BGP community")
+			fmt.Println("  count                                   Show only route count")
+			fmt.Println("  export                                  Show routes exported to protocol")
+			fmt.Println("  filter                                  Filter routes by named filter")
+			fmt.Println("  filtered                                Show filtered routes")
+			fmt.Println("  for                                     Show route for specific destination")
+			fmt.Println("  in                                      Show all prefixes covered by prefix")
+			fmt.Println("  import                                  Show import table routes")
+			fmt.Println("  noexport                                Show routes rejected by export filter")
+			fmt.Println("  origin-as                               Show routes originated by a specific AS")
+			fmt.Println("  preexport                               Show pre-export routes for protocol")
+			fmt.Println("  primary                                 Show only primary/selected routes")
+			fmt.Println("  protocol                                Show routes from specific protocol")
+			fmt.Println("  rpki                                    Show routes by RPKI validation status")
+			fmt.Println("  stats                                   Show route statistics")
+			fmt.Println("  table                                   Select routing table")
+			fmt.Println("  transit-as                              Show routes transiting a specific AS")
+			fmt.Println("  where                                   Filter routes by condition")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "all" {
+			fmt.Println("  <cr>                                    Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "count" {
+			fmt.Println("  <cr>                                    Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "stats" {
+			fmt.Println("  <cr>                                    Execute command")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "filtered" {
+			fmt.Println("  <cr>                                    Execute command")
+			fmt.Println("  all                                     Show all route attributes")
+			return
+		}
+
+		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "primary" {
+			fmt.Println("  <cr>                                    Execute command")
+			fmt.Println("  all                                     Show all route attributes")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "for" {
-			fmt.Println("  <prefix|ip>       Destination prefix or IP address")
+			fmt.Println("  <prefix|ip>                             Destination prefix or IP address")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "in" {
-			fmt.Println("  <prefix>          Network prefix")
+			fmt.Println("  <prefix>                                Network prefix")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "table" {
-			fmt.Println("  <name>            Routing table name (e.g. master4, master6)")
-			fmt.Println("  all               All routing tables")
+			fmt.Println("  <name>                                  Routing table name (e.g. master4, master6)")
+			fmt.Println("  all                                     All routing tables")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "protocol" {
-			fmt.Println("  <name>            Protocol name")
+			fmt.Println("  <name>                                  Protocol name")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "export" {
-			fmt.Println("  <protocol>        Protocol name")
-			fmt.Println("  table             Show export channel table")
+			fmt.Println("  <protocol>                              Protocol name")
+			fmt.Println("  table                                   Show export channel table")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "import" {
-			fmt.Println("  table             Show import channel table")
+			fmt.Println("  table                                   Show import channel table")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "filter" {
-			fmt.Println("  <name>            Filter name")
+			fmt.Println("  <name>                                  Filter name")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "where" {
-			fmt.Println("  <condition>       Filter condition")
+			fmt.Println("  <condition>                             Filter condition")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "preexport" {
-			fmt.Println("  <protocol>        Protocol name")
+			fmt.Println("  <protocol>                              Protocol name")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "noexport" {
-			fmt.Println("  <protocol>        Protocol name")
+			fmt.Println("  <protocol>                              Protocol name")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "origin-as" {
-			fmt.Println("  <asn>             Autonomous System Number (origin AS)")
+			fmt.Println("  <asn>                                   Autonomous System Number (origin AS)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "origin-as" {
-			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "transit-as" {
-			fmt.Println("  <asn>             Autonomous System Number (transit AS)")
+			fmt.Println("  <asn>                                   Autonomous System Number (transit AS)")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "transit-as" {
-			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "community" {
-			fmt.Println("  <community>       Standard (A:B) or Large (A:B:C) community value")
+			fmt.Println("  <community>                             Standard (A:B) or Large (A:B:C) community value")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "community" {
-			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
-			fmt.Println("  valid             Show routes with RPKI valid status")
-			fmt.Println("  invalid           Show routes with RPKI invalid status")
-			fmt.Println("  unknown           Show routes with RPKI unknown status")
-			fmt.Println("  <prefix>          Validate a specific prefix against ROA")
+			fmt.Println("  valid                                   Show routes with RPKI valid status")
+			fmt.Println("  invalid                                 Show routes with RPKI invalid status")
+			fmt.Println("  unknown                                 Show routes with RPKI unknown status")
+			fmt.Println("  <prefix>                                Validate a specific prefix against ROA")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
 			if args[3] == "valid" || args[3] == "invalid" || args[3] == "unknown" {
-				fmt.Println("  <cr>              Execute command")
+				fmt.Println("  <cr>                                    Execute command")
 			} else {
-				fmt.Println("  <asn>             Origin AS number to validate against ROA")
+				fmt.Println("  <asn>                                   Origin AS number to validate against ROA")
 			}
 			return
 		}
 
 		if len(args) == 5 && args[0] == "show" && args[1] == "route" && args[2] == "rpki" {
-			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
 		if len(args) >= 4 && args[0] == "show" && args[1] == "route" {
-			fmt.Println("  <cr>              Execute command")
-			fmt.Println("  all               Show all route attributes")
+			fmt.Println("  <cr>                                    Execute command")
+			fmt.Println("  all                                     Show all route attributes")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "protocols" {
-			fmt.Println("  <cr>              Show routing protocol summary")
-			fmt.Println("  all               Show routing protocol details")
-			fmt.Println("  <protocol>        Show specific protocol")
+			fmt.Println("  <cr>                                    Show routing protocol summary")
+			fmt.Println("  all                                     Show routing protocol details")
+			fmt.Println("  <protocol>                              Show specific protocol")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "protocols" && args[2] == "all" {
-			fmt.Println("  <cr>              Show all protocol details")
-			fmt.Println("  <protocol>        Show specific protocol details")
+			fmt.Println("  <cr>                                    Show all protocol details")
+			fmt.Println("  <protocol>                              Show specific protocol details")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "clear" && args[1] == "bgp" {
-			fmt.Println("  peer              Clear BGP peer session")
+			fmt.Println("  peer                                    Clear BGP peer session")
 			return
 		}
 
@@ -3491,174 +3510,174 @@ func showHelp(line string) {
 					fmt.Printf("  %s\n", name)
 				}
 			} else {
-				fmt.Println("  <peer-name>       Name of BGP peer")
+				fmt.Println("  <peer-name>                             Name of BGP peer")
 			}
 			return
 		}
 
 		if len(args) == 4 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("  soft              Refresh routes without dropping the session")
-			fmt.Println("  hard              Restart the BGP session (traffic impact)")
+			fmt.Println("  soft                                    Refresh routes without dropping the session")
+			fmt.Println("  hard                                    Restart the BGP session (traffic impact)")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("  <cr>              Execute command")
+			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "system" {
-			fmt.Println("  <cr>          System information")
-			fmt.Println("  commit        Commit history")
-			fmt.Println("  logging       Audit logs")
-			fmt.Println("  time          Date, time, timezone, NTP")
+			fmt.Println("  <cr>                                    System information")
+			fmt.Println("  commit                                  Commit history")
+			fmt.Println("  logging                                 Audit logs")
+			fmt.Println("  time                                    Date, time, timezone, NTP")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "logging" {
-			fmt.Println("  <cr>          Show last 50 lines")
-			fmt.Println("  commit        Commit logs")
-			fmt.Println("  config        Configuration logs")
-			fmt.Println("  last          Show last N lines")
-			fmt.Println("  today         Today's logs")
-			fmt.Println("  user          Filter by user")
+			fmt.Println("  <cr>                                    Show last 50 lines")
+			fmt.Println("  commit                                  Commit logs")
+			fmt.Println("  config                                  Configuration logs")
+			fmt.Println("  last                                    Show last N lines")
+			fmt.Println("  today                                   Today's logs")
+			fmt.Println("  user                                    Filter by user")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "commit" {
-			fmt.Println("  <cr>          Show commit history")
+			fmt.Println("  <cr>                                    Show commit history")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "time" {
-			fmt.Println("  <cr>          Show current time and timezone")
+			fmt.Println("  <cr>                                    Show current time and timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "traffic" && args[2] == "interface" {
-			fmt.Println("  <interface>   Interface name for traffic monitoring")
+			fmt.Println("  <interface>                             Interface name for traffic monitoring")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "commit" {
-			fmt.Println("  <cr>          Show commit history")
+			fmt.Println("  <cr>                                    Show commit history")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "time" {
-			fmt.Println("  <cr>          Show current time and timezone")
+			fmt.Println("  <cr>                                    Show current time and timezone")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "traffic" && args[2] == "interface" {
-			fmt.Println("  <interface>   Interface name for traffic monitoring")
+			fmt.Println("  <interface>                             Interface name for traffic monitoring")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "security" {
-			fmt.Println("  <cr>          All security settings")
+			fmt.Println("  <cr>                                    All security settings")
 			fmt.Println("  firewall [ status | rules ]")
-			fmt.Println("                Firewall configuration and status")
+			fmt.Println("                                          Firewall configuration and status")
 			fmt.Println("  fail2ban [ status | banned ]")
-			fmt.Println("                Intrusion prevention status")
+			fmt.Println("                                          Intrusion prevention status")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  <cr>          Firewall status")
-			fmt.Println("  status        Service status and statistics")
-			fmt.Println("  rules         Active firewall rules")
+			fmt.Println("  <cr>                                    Firewall status")
+			fmt.Println("  status                                  Service status and statistics")
+			fmt.Println("  rules                                   Active firewall rules")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("  <cr>          Fail2ban status")
-			fmt.Println("  status        Service status and jails")
-			fmt.Println("  banned        Currently banned IP addresses")
+			fmt.Println("  <cr>                                    Fail2ban status")
+			fmt.Println("  status                                  Service status and jails")
+			fmt.Println("  banned                                  Currently banned IP addresses")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "traffic" {
-			fmt.Println("  interface     Real-time interface traffic monitoring")
+			fmt.Println("  interface                               Real-time interface traffic monitoring")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "service" {
-			fmt.Println("  <cr>          Show all services status")
-			fmt.Println("  ssh           SSH service configuration")
-			fmt.Println("  snmp          SNMP service status")
+			fmt.Println("  <cr>                                    Show all services status")
+			fmt.Println("  ssh                                     SSH service configuration")
+			fmt.Println("  snmp                                    SNMP service status")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>          Show SSH configuration")
+			fmt.Println("  <cr>                                    Show SSH configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>          SNMP status")
-			fmt.Println("  status        Agent status and uptime")
-			fmt.Println("  config        Current configuration")
-			fmt.Println("  statistics    Query statistics")
+			fmt.Println("  <cr>                                    SNMP status")
+			fmt.Println("  status                                  Agent status and uptime")
+			fmt.Println("  config                                  Current configuration")
+			fmt.Println("  statistics                              Query statistics")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "users" {
-			fmt.Println("  <cr>          List all CLI users")
+			fmt.Println("  <cr>                                    List all CLI users")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "backups" {
-			fmt.Println("  <cr>          List all configuration backups")
+			fmt.Println("  <cr>                                    List all configuration backups")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "resource" {
-			fmt.Println("  <cr>          System resource utilization")
+			fmt.Println("  <cr>                                    System resource utilization")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "configuration" {
-			fmt.Println("  <cr>          Display current configuration")
+			fmt.Println("  <cr>                                    Display current configuration")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "log" {
-			fmt.Println("  <cr>          Show VPP log")
+			fmt.Println("  <cr>                                    Show VPP log")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "logging" {
-			fmt.Println("  <cr>          Show VPP logging configuration")
+			fmt.Println("  <cr>                                    Show VPP logging configuration")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "version" {
-			fmt.Println("  <cr>          Show FloofOS and VPP version")
+			fmt.Println("  <cr>                                    Show FloofOS and VPP version")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "commit" {
-			fmt.Println("  <cr>          Commit configuration")
-			fmt.Println("  comment       Add commit comment")
+			fmt.Println("  <cr>                                    Commit configuration")
+			fmt.Println("  comment                                 Add commit comment")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "commit" && args[1] == "comment" {
-			fmt.Println("  <comment>     Commit description")
+			fmt.Println("  <comment>                               Commit description")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "delete" {
 			var output strings.Builder
 			output.WriteString("  user <username>\n")
-			output.WriteString("                Delete CLI user\n")
+			output.WriteString("                                          Delete CLI user\n")
 			output.WriteString("  wireguard keypair <name>\n")
-			output.WriteString("                Delete WireGuard keypair\n")
+			output.WriteString("                                          Delete WireGuard keypair\n")
 			output.WriteString("  security firewall rule <name>\n")
-			output.WriteString("                Delete firewall rule\n")
+			output.WriteString("                                          Delete firewall rule\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
-			output.WriteString("                Reset service configurations to default\n")
+			output.WriteString("                                          Reset service configurations to default\n")
 			vppCmd := exec.Command("vppctl", "delete", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -3672,124 +3691,124 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "user" {
-			fmt.Println("  <username>    Username to delete")
+			fmt.Println("  <username>                              Username to delete")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "wireguard" {
-			fmt.Println("  keypair       Delete WireGuard keypair")
+			fmt.Println("  keypair                                 Delete WireGuard keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <name>        Name of keypair to delete")
+			fmt.Println("  <name>                                  Name of keypair to delete")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <cr>          Delete the specified keypair")
+			fmt.Println("  <cr>                                    Delete the specified keypair")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "service" {
-			fmt.Println("  ssh           Reset SSH configuration")
-			fmt.Println("  snmp          Reset SNMP configuration")
+			fmt.Println("  ssh                                     Reset SSH configuration")
+			fmt.Println("  snmp                                    Reset SNMP configuration")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  port          Reset SSH port to default (22)")
-			fmt.Println("  root-login    Reset root-login to default (disable)")
+			fmt.Println("  port                                    Reset SSH port to default (22)")
+			fmt.Println("  root-login                              Reset root-login to default (disable)")
 			fmt.Println("  password-auth Reset password-auth to default (enable)")
 			fmt.Println("  listen-address")
-			fmt.Println("                Reset listen-address to default (0.0.0.0, ::)")
+			fmt.Println("                                          Reset listen-address to default (0.0.0.0, ::)")
 			fmt.Println("  key <username>")
-			fmt.Println("                Delete SSH keys for user")
+			fmt.Println("                                          Delete SSH keys for user")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <username>    Username to delete SSH keys for")
+			fmt.Println("  <username>                              Username to delete SSH keys for")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>          Reset to default")
+			fmt.Println("  <cr>                                    Reset to default")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <cr>          Delete SSH keys for user")
+			fmt.Println("  <cr>                                    Delete SSH keys for user")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>          Disable SNMP service")
-			fmt.Println("  community     Reset community to default (public)")
-			fmt.Println("  location      Remove location setting")
-			fmt.Println("  contact       Remove contact setting")
+			fmt.Println("  <cr>                                    Disable SNMP service")
+			fmt.Println("  community                               Reset community to default (public)")
+			fmt.Println("  location                                Remove location setting")
+			fmt.Println("  contact                                 Remove contact setting")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>          Reset to default")
+			fmt.Println("  <cr>                                    Reset to default")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "delete" && args[1] == "security" {
 			fmt.Println("  firewall rule <name>")
-			fmt.Println("                Delete firewall rule")
+			fmt.Println("                                          Delete firewall rule")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  rule <name>   Delete firewall rule by name")
+			fmt.Println("  rule <name>                             Delete firewall rule by name")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "backup" {
 			fmt.Println("  export <name> [path <path>]")
-			fmt.Println("                Export backup as .tar.gz")
+			fmt.Println("                                          Export backup as .tar.gz")
 			fmt.Println("  import <name> [path <path>]")
-			fmt.Println("                Import backup from .tar.gz")
+			fmt.Println("                                          Import backup from .tar.gz")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "backup" && args[1] == "export" {
-			fmt.Println("  <name>        Backup name")
-			fmt.Println("  path          Custom export path")
+			fmt.Println("  <name>                                  Backup name")
+			fmt.Println("  path                                    Custom export path")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "backup" && args[1] == "import" {
-			fmt.Println("  <name>        Backup name to import")
-			fmt.Println("  path          Custom import path")
+			fmt.Println("  <name>                                  Backup name to import")
+			fmt.Println("  path                                    Custom import path")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "rollback" {
-			fmt.Println("  <cr>          Rollback to previous commit")
-			fmt.Println("  <0-49>        Rollback to specific commit number")
+			fmt.Println("  <cr>                                    Rollback to previous commit")
+			fmt.Println("  <0-49>                                  Rollback to specific commit number")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "system" {
-			fmt.Println("  reboot        Reboot the system")
-			fmt.Println("  install       Install FloofOS to permanent storage")
+			fmt.Println("  reboot                                  Reboot the system")
+			fmt.Println("  install                                 Install FloofOS to permanent storage")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "system" && args[1] == "reboot" {
-			fmt.Println("  <cr>          Reboot the system")
+			fmt.Println("  <cr>                                    Reboot the system")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "create" {
 			var output strings.Builder
 			output.WriteString("  user <username> password <password> [ssh-key <key>]\n")
-			output.WriteString("                Create new CLI user with optional SSH key\n")
+			output.WriteString("                                          Create new CLI user with optional SSH key\n")
 			output.WriteString("  wireguard keypair [name <name>]\n")
-			output.WriteString("                Generate WireGuard keypair for VPN tunnels\n")
+			output.WriteString("                                          Generate WireGuard keypair for VPN tunnels\n")
 			vppCmd := exec.Command("vppctl", "create", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -3803,44 +3822,44 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "create" && args[1] == "wireguard" {
-			fmt.Println("  keypair       Generate WireGuard keypair")
+			fmt.Println("  keypair                                 Generate WireGuard keypair")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <cr>          Generate keypair with auto-generated name")
-			fmt.Println("  name          Specify keypair name")
+			fmt.Println("  <cr>                                    Generate keypair with auto-generated name")
+			fmt.Println("  name                                    Specify keypair name")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("  <name>        Name for the WireGuard keypair")
+			fmt.Println("  <name>                                  Name for the WireGuard keypair")
 			return
 		}
 
 		if len(args) == 5 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("  <cr>          Generate keypair with specified name")
+			fmt.Println("  <cr>                                    Generate keypair with specified name")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("  <username>    Username for new CLI user")
+			fmt.Println("  <username>                              Username for new CLI user")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("  password      Set password for user")
+			fmt.Println("  password                                Set password for user")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
-			fmt.Println("  <password>    Password for new user")
+			fmt.Println("  <password>                              Password for new user")
 			return
 		}
 
 		if len(args) >= 5 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
-			fmt.Println("  <cr>          Create user with password only")
-			fmt.Println("  ssh-key       Add SSH public key")
+			fmt.Println("  <cr>                                    Create user with password only")
+			fmt.Println("  ssh-key                                 Add SSH public key")
 			return
 		}
 
@@ -3851,37 +3870,37 @@ func showHelp(line string) {
 
 		if len(args) >= 1 && args[0] == "system" {
 			if len(args) == 1 {
-				fmt.Println("  install       Install FloofOS to permanent storage")
+				fmt.Println("  install                                 Install FloofOS to permanent storage")
 				return
 			}
 			if len(args) == 2 && args[1] == "install" {
-				fmt.Println("  <cr>          Install FloofOS to disk")
+				fmt.Println("  <cr>                                    Install FloofOS to disk")
 				return
 			}
 		}
 
 		if len(args) == 1 && args[0] == "configure" {
-			fmt.Println("  <cr>          Enter configuration mode")
+			fmt.Println("  <cr>                                    Enter configuration mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "exit" {
-			fmt.Println("  <cr>          Exit current mode")
+			fmt.Println("  <cr>                                    Exit current mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "end" {
-			fmt.Println("  <cr>          Exit configuration mode")
+			fmt.Println("  <cr>                                    Exit configuration mode")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "quit" {
-			fmt.Println("  <cr>          Exit FloofOS CLI")
+			fmt.Println("  <cr>                                    Exit FloofOS CLI")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "help" {
-			fmt.Println("  <cr>          Display help")
+			fmt.Println("  <cr>                                    Display help")
 			return
 		}
 	}
@@ -3889,24 +3908,24 @@ func showHelp(line string) {
 	if baseCmd == "" {
 		var output strings.Builder
 		if currentMode == OperationalMode {
-			output.WriteString("  configure             Enter configuration mode\n")
-			output.WriteString("  help                  Display this text\n")
-			output.WriteString("  ping                  Ping remote host\n")
-			output.WriteString("  show                  Show system information\n")
-			output.WriteString("  start shell           Start a Linux shell session\n")
-			output.WriteString("  traceroute            Trace route to destination\n")
+			output.WriteString("  configure                               Enter configuration mode\n")
+			output.WriteString("  help                                    Display this text\n")
+			output.WriteString("  ping                                    Ping remote host\n")
+			output.WriteString("  show                                    Show system information\n")
+			output.WriteString("  start shell                             Start a Linux shell session\n")
+			output.WriteString("  traceroute                              Trace route to destination\n")
 		} else {
-			output.WriteString("  backup                Backup and restore operations\n")
-			output.WriteString("  commit                Commit configuration changes\n")
-			output.WriteString("  create                Create system objects\n")
-			output.WriteString("  delete                Delete system objects\n")
-			output.WriteString("  exit                  Exit configuration mode\n")
-			output.WriteString("  ping                  Ping remote host\n")
-			output.WriteString("  rollback              Rollback to previous configuration\n")
-			output.WriteString("  set                   Set configuration parameters\n")
-			output.WriteString("  show                  Show configuration and status\n")
-			output.WriteString("  system                System operations\n")
-			output.WriteString("  traceroute            Trace route to destination\n")
+			output.WriteString("  backup                                  Backup and restore operations\n")
+			output.WriteString("  commit                                  Commit configuration changes\n")
+			output.WriteString("  create                                  Create system objects\n")
+			output.WriteString("  delete                                  Delete system objects\n")
+			output.WriteString("  exit                                    Exit configuration mode\n")
+			output.WriteString("  ping                                    Ping remote host\n")
+			output.WriteString("  rollback                                Rollback to previous configuration\n")
+			output.WriteString("  set                                     Set configuration parameters\n")
+			output.WriteString("  show                                    Show configuration and status\n")
+			output.WriteString("  system                                  System operations\n")
+			output.WriteString("  traceroute                              Trace route to destination\n")
 			vppCmd := exec.Command("vppctl", "?")
 			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
 				vppStr := strings.TrimSpace(string(vppOutput))
@@ -6045,7 +6064,7 @@ func showBGPPeerDetail(peerName string) {
 	if len(matchingProtocols) == 0 {
 		fmt.Printf("No BIRD protocol matching '%s' found\n", peerName)
 		fmt.Println("Note: BIRD protocol names follow pattern: PEERNAME_AS{asn}_v{4|6}")
-		fmt.Println("      Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
+		fmt.Println("                                          Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
 		return
 	}
 
@@ -6163,8 +6182,8 @@ func showRouteCommunity(tag string) {
 			birdCmd = fmt.Sprintf("show route where (%s, %s) ~ bgp_community all", commaParts[0], commaParts[1])
 		} else {
 			fmt.Println("Error: Invalid community format")
-			fmt.Println("  Standard community: A:B or A,B   (e.g. 65000:100)")
-			fmt.Println("  Large community:    A:B:C        (e.g. 65000:100:200)")
+			fmt.Println("  Standard community: A:B or A,B          (e.g. 65000:100)")
+			fmt.Println("  Large community:                        A:B:C        (e.g. 65000:100:200)")
 			return
 		}
 	}
@@ -6331,7 +6350,7 @@ func findMatchingBIRDProtocols(peerName string) []string {
 	if len(matchingProtocols) == 0 {
 		fmt.Printf("No BIRD protocol matching '%s' found\n", peerName)
 		fmt.Println("Note: BIRD protocol names follow pattern: PEERNAME_AS{asn}_v{4|6}")
-		fmt.Println("      Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
+		fmt.Println("                                          Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
 	}
 
 	return matchingProtocols
@@ -6948,10 +6967,10 @@ func captureAndPage(fn func()) {
 }
 
 func showTracerouteHelp() {
-	fmt.Println("  <address>       Destination IP address or hostname")
-	fmt.Println("  asn             Show AS for each hop")
-	fmt.Println("  source          Source IP address")
-	fmt.Println("  interface       Source interface")
+	fmt.Println("  <address>                               Destination IP address or hostname")
+	fmt.Println("  asn                                     Show AS for each hop")
+	fmt.Println("  source                                  Source IP address")
+	fmt.Println("  interface                               Source interface")
 }
 
 func executeStartShell() {
@@ -9332,8 +9351,8 @@ func showRollbackHelp() {
 	fmt.Println("rollback - Load one of the 50 most recent committed configurations")
 	fmt.Println()
 	fmt.Println("Usage:")
-	fmt.Println("  rollback         Load last committed configuration (rollback 0)")
-	fmt.Println("  rollback <0-49>  Load specific rollback point")
+	fmt.Println("  rollback                                Load last committed configuration (rollback 0)")
+	fmt.Println("  rollback <0-49>                         Load specific rollback point")
 	fmt.Println()
 	fmt.Println("Available rollback points:")
 
