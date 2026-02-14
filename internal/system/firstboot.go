@@ -242,8 +242,6 @@ func RunFirstBootSetup() error {
 			return nil
 		}
 
-		fmt.Println()
-
 		success := 0
 		failed := 0
 
@@ -267,15 +265,12 @@ func RunFirstBootSetup() error {
 			success++
 		}
 
-		fmt.Println()
 		if failed > 0 {
 			fmt.Printf("Configured %d interface(s), %d failed\n", success, failed)
 		} else {
 			fmt.Printf("Configured %d interface(s)\n", success)
 		}
-		fmt.Println()
 		fmt.Println("Enter 'configure' mode and type 'commit' to save configuration")
-		fmt.Println()
 
 		return nil
 	}
