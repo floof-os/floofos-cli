@@ -805,9 +805,6 @@ func handlePeerBasicOrGrouped(peer *BGPPeer, args []string) bool {
 
 	case "shutdown":
 		val := true
-		if len(args) > 1 && args[1] == "disable" {
-			val = false
-		}
 		peer.Disabled = &val
 		hasUnsavedChanges = true
 		saveBGPState()
@@ -2063,7 +2060,7 @@ func handleDeleteBGPPeerOption(peerName string, args []string) bool {
 		peer.Passive = nil
 	case "bfd":
 		peer.BFD = nil
-	case "disabled":
+	case "shutdown", "disabled":
 		peer.Disabled = nil
 	case "filter-rpki":
 		peer.FilterRPKI = nil
@@ -4173,12 +4170,8 @@ func getPeerCommands(name string, peer *BGPPeer) []string {
 	for _, t := range peer.Tags {
 		commands = append(commands, fmt.Sprintf("set bgp peer %s tags %s", name, t))
 	}
-	if peer.Disabled != nil {
-		if *peer.Disabled {
-			commands = append(commands, fmt.Sprintf("set bgp peer %s shutdown", name))
-		} else {
-			commands = append(commands, fmt.Sprintf("set bgp peer %s shutdown disable", name))
-		}
+	if peer.Disabled != nil && *peer.Disabled {
+		commands = append(commands, fmt.Sprintf("set bgp peer %s shutdown", name))
 	}
 
 	commands = append(commands, getPeerOrPolicyCommands("peer", name, peer)...)
@@ -5064,8 +5057,7 @@ func showBGPPeerHelp(args []string) {
 	case "tags":
 		fmt.Println("  <TAG>                                   Peer tag")
 	case "shutdown":
-		fmt.Println("  <cr>                                    Enable (set to true)")
-		fmt.Println("  disable                                 Disable (set to false)")
+		fmt.Println("  <cr>                                    Shutdown this peer (disabled: true)")
 	case "session":
 		showBGPSessionHelp(args[1:])
 	case "route":

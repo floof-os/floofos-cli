@@ -2529,7 +2529,7 @@ func completer(line string) []string {
 		if len(words) >= 7 {
 			secondLast = words[len(words)-3]
 		}
-		if isBGPPeerFlag(lastOption) || (words[4] == "shutdown" && len(words) == 6) {
+		if isBGPPeerFlag(lastOption) {
 			candidates = []string{"disable"}
 			prefix = words[len(words)-1]
 			prefixWords = words[:len(words)-1]
@@ -3296,7 +3296,7 @@ func showHelp(line string) {
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
 			fmt.Println("  <cr>                                    Show peer status")
 			fmt.Println("  summary                                 Show detailed peer info from BIRD")
-			fmt.Println("  advertised-routes Show routes advertised to this peer")
+			fmt.Println("  advertised-routes					   Show routes advertised to this peer")
 			fmt.Println("  received-routes                         Show routes received from this peer")
 			fmt.Println("  rejected-routes                         Show routes rejected from this peer")
 			return
