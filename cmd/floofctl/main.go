@@ -6246,7 +6246,7 @@ func showRouteRPKICheck(prefix string, asn string) {
 	}
 
 	result := strings.TrimSpace(output)
-	re := regexp.MustCompile(`\(enum 35\)(\d+)`)
+	re := regexp.MustCompile(`\(enum \d+\)\s*(\d+)`)
 	matches := re.FindStringSubmatch(result)
 
 	if len(matches) >= 2 {
