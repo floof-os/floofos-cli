@@ -187,7 +187,7 @@ func CreateBackup(comment string) (string, error) {
 		}
 	}
 
-	successColor.Printf("% Backup created: %s\n", backupName)
+	successColor.Printf("%% Backup created: %s\n", backupName)
 	return backupName, nil
 }
 
@@ -209,7 +209,7 @@ func Rollback(backupName string) error {
 		return fmt.Errorf("backup not found: %s", backupName)
 	}
 
-	infoColor.Printf("% Rolling back to: %s\n", backupName)
+	infoColor.Printf("%% Rolling back to: %s\n", backupName)
 
 	filesToRestore := map[string]string{
 		"head.vpp":       HeadVPP,

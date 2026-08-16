@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -212,21 +213,43 @@ func initBGPConfig() {
 	}
 }
 
-func loadBGPState() error {
+func ensureBGPMaps() {
 	if bgpConfig == nil {
 		initBGPConfig()
+		return
 	}
+	if bgpConfig.Templates == nil {
+		bgpConfig.Templates = make(map[string]*BGPPeer)
+	}
+	if bgpConfig.Peers == nil {
+		bgpConfig.Peers = make(map[string]*BGPPeer)
+	}
+}
 
-	if _, err := os.Stat(pathvectorFile); err == nil {
+func loadBGPState() error {
+	ensureBGPMaps()
+
+	stateInfo, stateErr := os.Stat(bgpStateFile)
+	yamlInfo, yamlErr := os.Stat(pathvectorFile)
+
+	if yamlErr == nil && (stateErr != nil || yamlInfo.ModTime().After(stateInfo.ModTime())) {
 		return parsePathvectorYAML()
 	}
 
-	if _, err := os.Stat(bgpStateFile); err == nil {
+	if stateErr == nil {
 		data, err := os.ReadFile(bgpStateFile)
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(data, bgpConfig)
+		if err := json.Unmarshal(data, bgpConfig); err != nil {
+			return err
+		}
+		ensureBGPMaps()
+		return nil
+	}
+
+	if yamlErr == nil {
+		return parsePathvectorYAML()
 	}
 
 	return nil
@@ -250,14 +273,16 @@ func saveBGPState() error {
 }
 
 func parsePathvectorYAML() error {
-	if bgpConfig == nil {
-		initBGPConfig()
-	}
-
 	data, err := os.ReadFile(pathvectorFile)
 	if err != nil {
 		return err
 	}
+
+	return parsePathvectorData(data)
+}
+
+func parsePathvectorData(data []byte) error {
+	ensureBGPMaps()
 
 	var rawConfig map[string]any
 	if err := yaml.Unmarshal(data, &rawConfig); err != nil {
@@ -272,190 +297,127 @@ func parsePathvectorYAML() error {
 }
 
 func parseGlobalFromYAML(raw map[string]any) {
-	if v, ok := raw["asn"].(int); ok {
-		bgpConfig.Global.ASN = v
-	}
-	if v, ok := raw["router-id"].(string); ok {
-		bgpConfig.Global.RouterID = v
-	}
-	if v, ok := raw["prefixes"].([]any); ok {
-		bgpConfig.Global.Prefixes = toStringSlice(v)
-	}
-	if v, ok := raw["local-communities"].([]any); ok {
-		bgpConfig.Global.LocalCommunities = toStringSlice(v)
-	}
-	if v, ok := raw["origin-communities"].([]any); ok {
-		bgpConfig.Global.OriginCommunities = toStringSlice(v)
-	}
-	if v, ok := raw["blocklist"].([]any); ok {
-		bgpConfig.Global.Blocklist = toStringSlice(v)
-	}
-	if v, ok := raw["blocklist-urls"].([]any); ok {
-		bgpConfig.Global.BlocklistURLs = toStringSlice(v)
-	}
-	if v, ok := raw["blocklist-files"].([]any); ok {
-		bgpConfig.Global.BlocklistFiles = toStringSlice(v)
-	}
-	if v, ok := raw["bogon-asns"].([]any); ok {
-		bgpConfig.Global.BogonASNs = toStringSlice(v)
-	}
-	if v, ok := raw["transit-asns"].([]any); ok {
-		bgpConfig.Global.TransitASNs = toIntSlice(v)
-	}
-	if v, ok := raw["rtr-server"].(string); ok {
-		bgpConfig.Global.RTRServer = v
-	}
-	if v, ok := raw["irr-server"].(string); ok {
-		bgpConfig.Global.IRRServer = v
-	}
-	if v, ok := raw["irr-query-timeout"].(int); ok {
-		bgpConfig.Global.IRRQueryTimeout = v
-	}
-	if v, ok := raw["bgpq-args"].(string); ok {
-		bgpConfig.Global.BGPQArgs = v
-	}
-	if v, ok := raw["peeringdb-api-key"].(string); ok {
-		bgpConfig.Global.PeeringDBAPIKey = v
-	}
-	if v, ok := raw["peeringdb-url"].(string); ok {
-		bgpConfig.Global.PeeringDBURL = v
-	}
-	if v, ok := raw["peeringdb-query-timeout"].(int); ok {
-		bgpConfig.Global.PeeringDBQueryTimeout = v
-	}
-	if v, ok := raw["peeringdb-cache"].(bool); ok {
-		bgpConfig.Global.PeeringDBCache = &v
-	}
-	if v, ok := raw["accept-default"].(bool); ok {
-		bgpConfig.Global.AcceptDefault = &v
-	}
-	if v, ok := raw["default-route"].(bool); ok {
-		bgpConfig.Global.DefaultRoute = &v
-	}
-	if v, ok := raw["merge-paths"].(bool); ok {
-		bgpConfig.Global.MergePaths = &v
-	}
-	if v, ok := raw["keep-filtered"].(bool); ok {
-		bgpConfig.Global.KeepFiltered = &v
-	}
-	if v, ok := raw["rpki-enable"].(bool); ok {
-		bgpConfig.Global.RPKIEnable = &v
-	}
-	if v, ok := raw["blackhole-bogon-asns"].(bool); ok {
-		bgpConfig.Global.BlackholeBogonASNs = &v
-	}
-	if v, ok := raw["no-announce"].(bool); ok {
-		bgpConfig.Global.NoAnnounce = &v
-	}
-	if v, ok := raw["no-accept"].(bool); ok {
-		bgpConfig.Global.NoAccept = &v
-	}
-	if v, ok := raw["stun"].(bool); ok {
-		bgpConfig.Global.Stun = &v
-	}
-	if v, ok := raw["source4"].(string); ok {
-		bgpConfig.Global.Source4 = v
-	}
-	if v, ok := raw["source6"].(string); ok {
-		bgpConfig.Global.Source6 = v
-	}
-	if v, ok := raw["confederation"].(int); ok {
-		bgpConfig.Global.Confederation = v
-	}
-	if v, ok := raw["global-config"].(string); ok {
-		bgpConfig.Global.GlobalConfig = v
-	}
-	if v, ok := raw["bogons4"].([]any); ok {
-		bgpConfig.Global.Bogons4 = toStringSlice(v)
-	}
-	if v, ok := raw["bogons6"].([]any); ok {
-		bgpConfig.Global.Bogons6 = toStringSlice(v)
+	g := &bgpConfig.Global
+
+	setIntField(raw, "asn", &g.ASN)
+	setIntField(raw, "irr-query-timeout", &g.IRRQueryTimeout)
+	setIntField(raw, "peeringdb-query-timeout", &g.PeeringDBQueryTimeout)
+	setIntField(raw, "confederation", &g.Confederation)
+
+	setStringField(raw, "router-id", &g.RouterID)
+	setStringField(raw, "rtr-server", &g.RTRServer)
+	setStringField(raw, "irr-server", &g.IRRServer)
+	setStringField(raw, "bgpq-args", &g.BGPQArgs)
+	setStringField(raw, "peeringdb-api-key", &g.PeeringDBAPIKey)
+	setStringField(raw, "peeringdb-url", &g.PeeringDBURL)
+	setStringField(raw, "source4", &g.Source4)
+	setStringField(raw, "source6", &g.Source6)
+	setStringField(raw, "global-config", &g.GlobalConfig)
+
+	setBoolField(raw, "peeringdb-cache", &g.PeeringDBCache)
+	setBoolField(raw, "accept-default", &g.AcceptDefault)
+	setBoolField(raw, "default-route", &g.DefaultRoute)
+	setBoolField(raw, "merge-paths", &g.MergePaths)
+	setBoolField(raw, "keep-filtered", &g.KeepFiltered)
+	setBoolField(raw, "rpki-enable", &g.RPKIEnable)
+	setBoolField(raw, "blackhole-bogon-asns", &g.BlackholeBogonASNs)
+	setBoolField(raw, "no-announce", &g.NoAnnounce)
+	setBoolField(raw, "no-accept", &g.NoAccept)
+	setBoolField(raw, "stun", &g.Stun)
+
+	setStringListField(raw, "prefixes", &g.Prefixes)
+	setStringListField(raw, "local-communities", &g.LocalCommunities)
+	setStringListField(raw, "origin-communities", &g.OriginCommunities)
+	setStringListField(raw, "blocklist", &g.Blocklist)
+	setStringListField(raw, "blocklist-urls", &g.BlocklistURLs)
+	setStringListField(raw, "blocklist-files", &g.BlocklistFiles)
+	setStringListField(raw, "bogon-asns", &g.BogonASNs)
+	setStringListField(raw, "bogons4", &g.Bogons4)
+	setStringListField(raw, "bogons6", &g.Bogons6)
+
+	setIntListField(raw, "transit-asns", &g.TransitASNs)
+
+	setStringToStringListField(raw, "prefix-communities", &g.PrefixCommunities)
+	setStringToIntListField(raw, "authorized-providers", &g.AuthorizedProviders)
+
+	if kernel, ok := asMap(raw["kernel"]); ok {
+		g.Kernel = parseKernelFromYAML(kernel)
 	}
 
-	if kernel, ok := raw["kernel"].(map[string]any); ok {
-		bgpConfig.Global.Kernel = parseKernelFromYAML(kernel)
+	if optimizer, ok := asMap(raw["optimizer"]); ok {
+		g.Optimizer = parseOptimizerFromYAML(optimizer)
 	}
 
-	if optimizer, ok := raw["optimizer"].(map[string]any); ok {
-		bgpConfig.Global.Optimizer = parseOptimizerFromYAML(optimizer)
+	if mrt, ok := asMap(raw["mrt"]); ok {
+		g.MRT = parseMRTFromYAML(mrt)
 	}
+
+	if vrrp, ok := asMap(raw["vrrp"]); ok {
+		g.VRRP = vrrp
+	}
+
+	if bfd, ok := asMap(raw["bfd"]); ok {
+		g.BFD = bfd
+	}
+}
+
+func parseMRTFromYAML(raw map[string]any) map[string]*BGPMRT {
+	result := make(map[string]*BGPMRT)
+	for name, data := range raw {
+		entry, ok := asMap(data)
+		if !ok {
+			continue
+		}
+		m := &BGPMRT{}
+		setStringField(entry, "file", &m.File)
+		setStringField(entry, "table", &m.Table)
+		setIntField(entry, "interval", &m.Interval)
+		result[name] = m
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 func parseKernelFromYAML(raw map[string]any) *BGPKernel {
 	k := &BGPKernel{}
-	if v, ok := raw["learn"].(bool); ok {
-		k.Learn = &v
-	}
-	if v, ok := raw["export"].(bool); ok {
-		k.Export = &v
-	}
-	if v, ok := raw["table"].(int); ok {
-		k.Table = v
-	}
-	if v, ok := raw["scan-time"].(int); ok {
-		k.ScanTime = v
-	}
-	if v, ok := raw["reject-connected"].(bool); ok {
-		k.RejectConnected = &v
-	}
-	if v, ok := raw["accept4"].([]any); ok {
-		k.Accept4 = toStringSlice(v)
-	}
-	if v, ok := raw["accept6"].([]any); ok {
-		k.Accept6 = toStringSlice(v)
-	}
-	if v, ok := raw["reject4"].([]any); ok {
-		k.Reject4 = toStringSlice(v)
-	}
-	if v, ok := raw["reject6"].([]any); ok {
-		k.Reject6 = toStringSlice(v)
-	}
-	if v, ok := raw["statics"].(map[string]any); ok {
-		k.Statics = make(map[string]string)
-		for key, val := range v {
-			if s, ok := val.(string); ok {
-				k.Statics[key] = s
-			}
-		}
-	}
-	if v, ok := raw["srd-communities"].([]any); ok {
-		k.SRDCommunities = toStringSlice(v)
-	}
+
+	setBoolField(raw, "learn", &k.Learn)
+	setBoolField(raw, "export", &k.Export)
+	setBoolField(raw, "reject-connected", &k.RejectConnected)
+
+	setIntField(raw, "table", &k.Table)
+	setIntField(raw, "scan-time", &k.ScanTime)
+
+	setStringListField(raw, "accept4", &k.Accept4)
+	setStringListField(raw, "accept6", &k.Accept6)
+	setStringListField(raw, "reject4", &k.Reject4)
+	setStringListField(raw, "reject6", &k.Reject6)
+	setStringListField(raw, "srd-communities", &k.SRDCommunities)
+
+	setStringToStringField(raw, "statics", &k.Statics)
+
 	return k
 }
 
 func parseOptimizerFromYAML(raw map[string]any) *BGPOptimizer {
 	o := &BGPOptimizer{}
-	if v, ok := raw["targets"].([]any); ok {
-		o.Targets = toStringSlice(v)
-	}
-	if v, ok := raw["latency-threshold"].(int); ok {
-		o.LatencyThreshold = v
-	}
-	if v, ok := raw["packet-loss-threshold"].(float64); ok {
-		o.PacketLossThreshold = v
-	}
-	if v, ok := raw["modifier"].(int); ok {
-		o.Modifier = v
-	}
-	if v, ok := raw["probe-count"].(int); ok {
-		o.ProbeCount = v
-	}
-	if v, ok := raw["probe-timeout"].(int); ok {
-		o.ProbeTimeout = v
-	}
-	if v, ok := raw["probe-interval"].(int); ok {
-		o.ProbeInterval = v
-	}
-	if v, ok := raw["cache-size"].(int); ok {
-		o.CacheSize = v
-	}
-	if v, ok := raw["probe-udp"].(bool); ok {
-		o.ProbeUDP = &v
-	}
-	if v, ok := raw["exit-on-cache-full"].(bool); ok {
-		o.ExitOnCacheFull = &v
-	}
+
+	setStringListField(raw, "targets", &o.Targets)
+
+	setIntField(raw, "latency-threshold", &o.LatencyThreshold)
+	setIntField(raw, "modifier", &o.Modifier)
+	setIntField(raw, "probe-count", &o.ProbeCount)
+	setIntField(raw, "probe-timeout", &o.ProbeTimeout)
+	setIntField(raw, "probe-interval", &o.ProbeInterval)
+	setIntField(raw, "cache-size", &o.CacheSize)
+
+	setFloatField(raw, "packet-loss-threshold", &o.PacketLossThreshold)
+
+	setBoolField(raw, "probe-udp", &o.ProbeUDP)
+	setBoolField(raw, "exit-on-cache-full", &o.ExitOnCacheFull)
+
 	return o
 }
 
@@ -486,290 +448,114 @@ func parsePeersFromYAML(raw map[string]any) {
 func parsePeerFromYAML(raw map[string]any) *BGPPeer {
 	p := &BGPPeer{}
 
-	if v, ok := raw["template"].(string); ok {
-		p.Template = v
-	}
-	if v, ok := raw["asn"].(int); ok {
-		p.ASN = v
-	}
-	if v, ok := raw["neighbors"].([]any); ok {
-		p.Neighbors = toStringSlice(v)
-	}
-	if v, ok := raw["description"].(string); ok {
-		p.Description = v
-	}
-	if v, ok := raw["tags"].([]any); ok {
-		p.Tags = toStringSlice(v)
-	}
-	if v, ok := raw["disabled"].(bool); ok {
-		p.Disabled = &v
-	}
-	if v, ok := raw["password"].(string); ok {
-		p.Password = v
-	}
-	if v, ok := raw["multihop"].(bool); ok {
-		p.Multihop = &v
-	}
-	if v, ok := raw["passive"].(bool); ok {
-		p.Passive = &v
-	}
-	if v, ok := raw["direct"].(bool); ok {
-		p.Direct = &v
-	}
-	if v, ok := raw["listen4"].(string); ok {
-		p.Listen4 = v
-	}
-	if v, ok := raw["listen6"].(string); ok {
-		p.Listen6 = v
-	}
-	if v, ok := raw["local-port"].(int); ok {
-		p.LocalPort = v
-	}
-	if v, ok := raw["neighbor-port"].(int); ok {
-		p.NeighborPort = v
-	}
-	if v, ok := raw["bfd"].(bool); ok {
-		p.BFD = &v
-	}
-	if v, ok := raw["local-pref"].(int); ok {
-		p.LocalPref = v
-	}
-	if v, ok := raw["local-pref4"].(int); ok {
-		p.LocalPref4 = v
-	}
-	if v, ok := raw["local-pref6"].(int); ok {
-		p.LocalPref6 = v
-	}
-	if v, ok := raw["default-local-pref"].(int); ok {
-		p.DefaultLocalPref = v
-	}
-	if v, ok := raw["allow-local-as"].(bool); ok {
-		p.AllowLocalAS = &v
-	}
-	if v, ok := raw["remove-private-asns"].(bool); ok {
-		p.RemovePrivateASNs = &v
-	}
-	if v, ok := raw["prefer-older-routes"].(bool); ok {
-		p.PreferOlderRoutes = &v
-	}
-	if v, ok := raw["announce-default"].(bool); ok {
-		p.AnnounceDefault = &v
-	}
-	if v, ok := raw["announce-originated"].(bool); ok {
-		p.AnnounceOriginated = &v
-	}
-	if v, ok := raw["announce-all"].(bool); ok {
-		p.AnnounceAll = &v
-	}
-	if v, ok := raw["next-hop-self"].(bool); ok {
-		p.NextHopSelf = &v
-	}
-	if v, ok := raw["next-hop-self-ebgp"].(bool); ok {
-		p.NextHopSelfEBGP = &v
-	}
-	if v, ok := raw["next-hop-self-ibgp"].(bool); ok {
-		p.NextHopSelfIBGP = &v
-	}
-	if v, ok := raw["prepends"].(int); ok {
-		p.Prepends = v
-	}
-	if v, ok := raw["prepend-path"].([]any); ok {
-		p.PrependPath = toIntSlice(v)
-	}
-	if v, ok := raw["clear-path"].(bool); ok {
-		p.ClearPath = &v
-	}
-	if v, ok := raw["transit-lock"].([]any); ok {
-		p.TransitLock = toStringSlice(v)
-	}
-	if v, ok := raw["import-next-hop"].(string); ok {
-		p.ImportNextHop = v
-	}
-	if v, ok := raw["export-next-hop"].(string); ok {
-		p.ExportNextHop = v
-	}
-	if v, ok := raw["set-local-pref"].(bool); ok {
-		p.SetLocalPref = &v
-	}
-	if v, ok := raw["add-on-import"].([]any); ok {
-		p.AddOnImport = toStringSlice(v)
-	}
-	if v, ok := raw["add-on-export"].([]any); ok {
-		p.AddOnExport = toStringSlice(v)
-	}
-	if v, ok := raw["announce"].([]any); ok {
-		p.Announce = toStringSlice(v)
-	}
-	if v, ok := raw["remove-communities"].([]any); ok {
-		p.RemoveCommunities = toStringSlice(v)
-	}
-	if v, ok := raw["remove-all-communities"].(int); ok {
-		p.RemoveAllCommunities = v
-	}
-	if v, ok := raw["interpret-communities"].(bool); ok {
-		p.InterpretCommunities = &v
-	}
-	if v, ok := raw["allow-blackhole-community"].(bool); ok {
-		p.AllowBlackholeCommunity = &v
-	}
-	if v, ok := raw["blackhole-in"].(bool); ok {
-		p.BlackholeIn = &v
-	}
-	if v, ok := raw["blackhole-out"].(bool); ok {
-		p.BlackholeOut = &v
-	}
-	if v, ok := raw["filter-rpki"].(bool); ok {
-		p.FilterRPKI = &v
-	}
-	if v, ok := raw["filter-irr"].(bool); ok {
-		p.FilterIRR = &v
-	}
-	if v, ok := raw["filter-bogon-routes"].(bool); ok {
-		p.FilterBogonRoutes = &v
-	}
-	if v, ok := raw["filter-bogon-asns"].(bool); ok {
-		p.FilterBogonASNs = &v
-	}
-	if v, ok := raw["filter-transit-asns"].(bool); ok {
-		p.FilterTransitASNs = &v
-	}
-	if v, ok := raw["filter-as-set"].(bool); ok {
-		p.FilterASSet = &v
-	}
-	if v, ok := raw["filter-blocklist"].(bool); ok {
-		p.FilterBlocklist = &v
-	}
-	if v, ok := raw["filter-prefix-length"].(bool); ok {
-		p.FilterPrefixLength = &v
-	}
-	if v, ok := raw["filter-max-prefix"].(bool); ok {
-		p.FilterMaxPrefix = &v
-	}
-	if v, ok := raw["filter-never-via-route-servers"].(bool); ok {
-		p.FilterNeverViaRouteServers = &v
-	}
-	if v, ok := raw["filter-aspa"].(bool); ok {
-		p.FilterASPA = &v
-	}
-	if v, ok := raw["strict-rpki"].(bool); ok {
-		p.StrictRPKI = &v
-	}
-	if v, ok := raw["irr-accept-child-prefixes"].(bool); ok {
-		p.IRRAcceptChildPrefixes = &v
-	}
-	if v, ok := raw["dont-announce"].([]any); ok {
-		p.DontAnnounce = toStringSlice(v)
-	}
-	if v, ok := raw["only-announce"].([]any); ok {
-		p.OnlyAnnounce = toStringSlice(v)
-	}
-	if v, ok := raw["prefixes"].([]any); ok {
-		p.Prefixes = toStringSlice(v)
-	}
-	if v, ok := raw["as-set"].(string); ok {
-		p.ASSet = v
-	}
-	if v, ok := raw["as-set-members"].([]any); ok {
-		p.ASSetMembers = toIntSlice(v)
-	}
-	if v, ok := raw["import-limit4"].(int); ok {
-		p.ImportLimit4 = v
-	}
-	if v, ok := raw["import-limit6"].(int); ok {
-		p.ImportLimit6 = v
-	}
-	if v, ok := raw["import-limit-violation"].(string); ok {
-		p.ImportLimitViolation = v
-	}
-	if v, ok := raw["receive-limit4"].(int); ok {
-		p.ReceiveLimit4 = v
-	}
-	if v, ok := raw["receive-limit6"].(int); ok {
-		p.ReceiveLimit6 = v
-	}
-	if v, ok := raw["receive-limit-violation"].(string); ok {
-		p.ReceiveLimitViolation = v
-	}
-	if v, ok := raw["export-limit4"].(int); ok {
-		p.ExportLimit4 = v
-	}
-	if v, ok := raw["export-limit6"].(int); ok {
-		p.ExportLimit6 = v
-	}
-	if v, ok := raw["export-limit-violation"].(string); ok {
-		p.ExportLimitViolation = v
-	}
-	if v, ok := raw["auto-import-limits"].(bool); ok {
-		p.AutoImportLimits = &v
-	}
-	if v, ok := raw["auto-as-set"].(bool); ok {
-		p.AutoASSet = &v
-	}
-	if v, ok := raw["auto-as-set-members"].(bool); ok {
-		p.AutoASSetMembers = &v
-	}
-	if v, ok := raw["enforce-first-as"].(bool); ok {
-		p.EnforceFirstAS = &v
-	}
-	if v, ok := raw["enforce-peer-nexthop"].(bool); ok {
-		p.EnforcePeerNexthop = &v
-	}
-	if v, ok := raw["force-peer-nexthop"].(bool); ok {
-		p.ForcePeerNexthop = &v
-	}
-	if v, ok := raw["ttl-security"].(bool); ok {
-		p.TTLSecurity = &v
-	}
-	if v, ok := raw["rr-client"].(bool); ok {
-		p.RRClient = &v
-	}
-	if v, ok := raw["rs-client"].(bool); ok {
-		p.RSClient = &v
-	}
-	if v, ok := raw["confederation-member"].(bool); ok {
-		p.ConfederationMember = &v
-	}
-	if v, ok := raw["role"].(string); ok {
-		p.Role = v
-	}
-	if v, ok := raw["require-roles"].(bool); ok {
-		p.RequireRoles = &v
-	}
-	if v, ok := raw["add-path-tx"].(bool); ok {
-		p.AddPathTX = &v
-	}
-	if v, ok := raw["add-path-rx"].(bool); ok {
-		p.AddPathRX = &v
-	}
-	if v, ok := raw["honor-graceful-shutdown"].(bool); ok {
-		p.HonorGracefulShutdown = &v
-	}
-	if v, ok := raw["mp-unicast-46"].(bool); ok {
-		p.MPUnicast46 = &v
-	}
-	if v, ok := raw["advertise-hostname"].(bool); ok {
-		p.AdvertiseHostname = &v
-	}
-	if v, ok := raw["disable-after-error"].(bool); ok {
-		p.DisableAfterError = &v
-	}
-	if v, ok := raw["session-global"].(string); ok {
-		p.SessionGlobal = v
-	}
-	if v, ok := raw["pre-import-filter"].(string); ok {
-		p.PreImportFilter = v
-	}
-	if v, ok := raw["post-import-filter"].(string); ok {
-		p.PostImportFilter = v
-	}
-	if v, ok := raw["pre-import-accept"].(string); ok {
-		p.PreImportAccept = v
-	}
-	if v, ok := raw["pre-export"].(string); ok {
-		p.PreExport = v
-	}
-	if v, ok := raw["pre-export-final"].(string); ok {
-		p.PreExportFinal = v
+	setStringField(raw, "template", &p.Template)
+	setStringField(raw, "description", &p.Description)
+	setStringField(raw, "password", &p.Password)
+	setStringField(raw, "listen4", &p.Listen4)
+	setStringField(raw, "listen6", &p.Listen6)
+	setStringField(raw, "import-next-hop", &p.ImportNextHop)
+	setStringField(raw, "export-next-hop", &p.ExportNextHop)
+	setStringField(raw, "as-set", &p.ASSet)
+	setStringField(raw, "role", &p.Role)
+	setStringField(raw, "import-limit-violation", &p.ImportLimitViolation)
+	setStringField(raw, "receive-limit-violation", &p.ReceiveLimitViolation)
+	setStringField(raw, "export-limit-violation", &p.ExportLimitViolation)
+	setStringField(raw, "session-global", &p.SessionGlobal)
+	setStringField(raw, "post-import-filter", &p.PostImportFilter)
+	setStringField(raw, "pre-import-accept", &p.PreImportAccept)
+	setStringField(raw, "pre-export", &p.PreExport)
+	setStringField(raw, "pre-export-final", &p.PreExportFinal)
+
+	setIntField(raw, "asn", &p.ASN)
+	setIntField(raw, "local-port", &p.LocalPort)
+	setIntField(raw, "neighbor-port", &p.NeighborPort)
+	setIntField(raw, "local-pref", &p.LocalPref)
+	setIntField(raw, "local-pref4", &p.LocalPref4)
+	setIntField(raw, "local-pref6", &p.LocalPref6)
+	setIntField(raw, "default-local-pref", &p.DefaultLocalPref)
+	setIntField(raw, "prepends", &p.Prepends)
+	setIntField(raw, "remove-all-communities", &p.RemoveAllCommunities)
+	setIntField(raw, "import-limit4", &p.ImportLimit4)
+	setIntField(raw, "import-limit6", &p.ImportLimit6)
+	setIntField(raw, "receive-limit4", &p.ReceiveLimit4)
+	setIntField(raw, "receive-limit6", &p.ReceiveLimit6)
+	setIntField(raw, "export-limit4", &p.ExportLimit4)
+	setIntField(raw, "export-limit6", &p.ExportLimit6)
+
+	setBoolField(raw, "disabled", &p.Disabled)
+	setBoolField(raw, "multihop", &p.Multihop)
+	setBoolField(raw, "passive", &p.Passive)
+	setBoolField(raw, "direct", &p.Direct)
+	setBoolField(raw, "bfd", &p.BFD)
+	setBoolField(raw, "allow-local-as", &p.AllowLocalAS)
+	setBoolField(raw, "remove-private-asns", &p.RemovePrivateASNs)
+	setBoolField(raw, "prefer-older-routes", &p.PreferOlderRoutes)
+	setBoolField(raw, "announce-default", &p.AnnounceDefault)
+	setBoolField(raw, "announce-originated", &p.AnnounceOriginated)
+	setBoolField(raw, "announce-all", &p.AnnounceAll)
+	setBoolField(raw, "next-hop-self", &p.NextHopSelf)
+	setBoolField(raw, "next-hop-self-ebgp", &p.NextHopSelfEBGP)
+	setBoolField(raw, "next-hop-self-ibgp", &p.NextHopSelfIBGP)
+	setBoolField(raw, "clear-path", &p.ClearPath)
+	setBoolField(raw, "set-local-pref", &p.SetLocalPref)
+	setBoolField(raw, "interpret-communities", &p.InterpretCommunities)
+	setBoolField(raw, "allow-blackhole-community", &p.AllowBlackholeCommunity)
+	setBoolField(raw, "blackhole-in", &p.BlackholeIn)
+	setBoolField(raw, "blackhole-out", &p.BlackholeOut)
+	setBoolField(raw, "filter-rpki", &p.FilterRPKI)
+	setBoolField(raw, "filter-irr", &p.FilterIRR)
+	setBoolField(raw, "filter-bogon-routes", &p.FilterBogonRoutes)
+	setBoolField(raw, "filter-bogon-asns", &p.FilterBogonASNs)
+	setBoolField(raw, "filter-transit-asns", &p.FilterTransitASNs)
+	setBoolField(raw, "filter-as-set", &p.FilterASSet)
+	setBoolField(raw, "filter-blocklist", &p.FilterBlocklist)
+	setBoolField(raw, "filter-prefix-length", &p.FilterPrefixLength)
+	setBoolField(raw, "filter-max-prefix", &p.FilterMaxPrefix)
+	setBoolField(raw, "filter-never-via-route-servers", &p.FilterNeverViaRouteServers)
+	setBoolField(raw, "filter-aspa", &p.FilterASPA)
+	setBoolField(raw, "strict-rpki", &p.StrictRPKI)
+	setBoolField(raw, "irr-accept-child-prefixes", &p.IRRAcceptChildPrefixes)
+	setBoolField(raw, "auto-import-limits", &p.AutoImportLimits)
+	setBoolField(raw, "auto-as-set", &p.AutoASSet)
+	setBoolField(raw, "auto-as-set-members", &p.AutoASSetMembers)
+	setBoolField(raw, "enforce-first-as", &p.EnforceFirstAS)
+	setBoolField(raw, "enforce-peer-nexthop", &p.EnforcePeerNexthop)
+	setBoolField(raw, "force-peer-nexthop", &p.ForcePeerNexthop)
+	setBoolField(raw, "ttl-security", &p.TTLSecurity)
+	setBoolField(raw, "rr-client", &p.RRClient)
+	setBoolField(raw, "rs-client", &p.RSClient)
+	setBoolField(raw, "confederation-member", &p.ConfederationMember)
+	setBoolField(raw, "require-roles", &p.RequireRoles)
+	setBoolField(raw, "add-path-tx", &p.AddPathTX)
+	setBoolField(raw, "add-path-rx", &p.AddPathRX)
+	setBoolField(raw, "honor-graceful-shutdown", &p.HonorGracefulShutdown)
+	setBoolField(raw, "mp-unicast-46", &p.MPUnicast46)
+	setBoolField(raw, "advertise-hostname", &p.AdvertiseHostname)
+	setBoolField(raw, "disable-after-error", &p.DisableAfterError)
+
+	setStringListField(raw, "neighbors", &p.Neighbors)
+	setStringListField(raw, "tags", &p.Tags)
+	setStringListField(raw, "transit-lock", &p.TransitLock)
+	setStringListField(raw, "add-on-import", &p.AddOnImport)
+	setStringListField(raw, "add-on-export", &p.AddOnExport)
+	setStringListField(raw, "announce", &p.Announce)
+	setStringListField(raw, "remove-communities", &p.RemoveCommunities)
+	setStringListField(raw, "dont-announce", &p.DontAnnounce)
+	setStringListField(raw, "only-announce", &p.OnlyAnnounce)
+	setStringListField(raw, "prefixes", &p.Prefixes)
+
+	setIntListField(raw, "prepend-path", &p.PrependPath)
+	setIntListField(raw, "as-set-members", &p.ASSetMembers)
+
+	setStringToStringListField(raw, "prefix-communities", &p.PrefixCommunities)
+	setStringToIntField(raw, "community-prefs", &p.CommunityPrefs)
+	setIntToIntField(raw, "as-prefs", &p.ASPrefs)
+
+	if v, ok := asString(raw["pre-import-filter"]); ok {
+		dontReceive, onlyReceive, custom := splitPreImportFilter(v)
+		p.DontReceive = dontReceive
+		p.OnlyReceive = onlyReceive
+		p.PreImportFilter = custom
 	}
 
 	return p
@@ -778,13 +564,8 @@ func parsePeerFromYAML(raw map[string]any) *BGPPeer {
 func toStringSlice(v []any) []string {
 	result := make([]string, 0, len(v))
 	for _, item := range v {
-		switch val := item.(type) {
-		case string:
-			result = append(result, val)
-		case int:
-			result = append(result, strconv.Itoa(val))
-		case float64:
-			result = append(result, strconv.FormatFloat(val, 'f', -1, 64))
+		if s, ok := asString(item); ok {
+			result = append(result, s)
 		}
 	}
 	return result
@@ -793,15 +574,232 @@ func toStringSlice(v []any) []string {
 func toIntSlice(v []any) []int {
 	result := make([]int, 0, len(v))
 	for _, item := range v {
-		switch val := item.(type) {
-		case int:
-			result = append(result, val)
-		case float64:
-			result = append(result, int(val))
-		case string:
-			if i, err := strconv.Atoi(val); err == nil {
-				result = append(result, i)
+		if i, ok := asInt(item); ok {
+			result = append(result, i)
+		}
+	}
+	return result
+}
+
+func asString(v any) (string, bool) {
+	switch val := v.(type) {
+	case string:
+		return val, true
+	case int:
+		return strconv.Itoa(val), true
+	case int64:
+		return strconv.FormatInt(val, 10), true
+	case float64:
+		return strconv.FormatFloat(val, 'f', -1, 64), true
+	case bool:
+		return strconv.FormatBool(val), true
+	}
+	return "", false
+}
+
+func asInt(v any) (int, bool) {
+	switch val := v.(type) {
+	case int:
+		return val, true
+	case int64:
+		return int(val), true
+	case float64:
+		return int(val), true
+	case string:
+		if i, err := strconv.Atoi(strings.TrimSpace(val)); err == nil {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func asFloat(v any) (float64, bool) {
+	switch val := v.(type) {
+	case float64:
+		return val, true
+	case int:
+		return float64(val), true
+	case int64:
+		return float64(val), true
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
+			return f, true
+		}
+	}
+	return 0, false
+}
+
+func asBool(v any) (bool, bool) {
+	switch val := v.(type) {
+	case bool:
+		return val, true
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(val)); err == nil {
+			return b, true
+		}
+	}
+	return false, false
+}
+
+func asMap(v any) (map[string]any, bool) {
+	switch val := v.(type) {
+	case map[string]any:
+		return val, true
+	case map[any]any:
+		result := make(map[string]any, len(val))
+		for key, item := range val {
+			if k, ok := asString(key); ok {
+				result[k] = item
 			}
+		}
+		return result, true
+	}
+	return nil, false
+}
+
+func setStringField(raw map[string]any, key string, dst *string) {
+	if v, ok := raw[key]; ok {
+		if s, ok := asString(v); ok {
+			*dst = s
+		}
+	}
+}
+
+func setIntField(raw map[string]any, key string, dst *int) {
+	if v, ok := raw[key]; ok {
+		if i, ok := asInt(v); ok {
+			*dst = i
+		}
+	}
+}
+
+func setFloatField(raw map[string]any, key string, dst *float64) {
+	if v, ok := raw[key]; ok {
+		if f, ok := asFloat(v); ok {
+			*dst = f
+		}
+	}
+}
+
+func setBoolField(raw map[string]any, key string, dst **bool) {
+	if v, ok := raw[key]; ok {
+		if b, ok := asBool(v); ok {
+			*dst = &b
+		}
+	}
+}
+
+func setStringListField(raw map[string]any, key string, dst *[]string) {
+	if v, ok := raw[key].([]any); ok {
+		*dst = toStringSlice(v)
+	}
+}
+
+func setIntListField(raw map[string]any, key string, dst *[]int) {
+	if v, ok := raw[key].([]any); ok {
+		*dst = toIntSlice(v)
+	}
+}
+
+func setStringToStringField(raw map[string]any, key string, dst *map[string]string) {
+	entries, ok := asMap(raw[key])
+	if !ok {
+		return
+	}
+	result := make(map[string]string)
+	for k, v := range entries {
+		if s, ok := asString(v); ok {
+			result[k] = s
+		}
+	}
+	*dst = result
+}
+
+func setStringToIntField(raw map[string]any, key string, dst *map[string]int) {
+	entries, ok := asMap(raw[key])
+	if !ok {
+		return
+	}
+	result := make(map[string]int)
+	for k, v := range entries {
+		if i, ok := asInt(v); ok {
+			result[k] = i
+		}
+	}
+	*dst = result
+}
+
+func setIntToIntField(raw map[string]any, key string, dst *map[int]int) {
+	entries, ok := asMap(raw[key])
+	if !ok {
+		return
+	}
+	result := make(map[int]int)
+	for k, v := range entries {
+		asn, err := strconv.Atoi(strings.TrimSpace(k))
+		if err != nil {
+			continue
+		}
+		if i, ok := asInt(v); ok {
+			result[asn] = i
+		}
+	}
+	*dst = result
+}
+
+func setStringToStringListField(raw map[string]any, key string, dst *map[string][]string) {
+	entries, ok := asMap(raw[key])
+	if !ok {
+		return
+	}
+	result := make(map[string][]string)
+	for k, v := range entries {
+		if list, ok := v.([]any); ok {
+			result[k] = toStringSlice(list)
+		}
+	}
+	*dst = result
+}
+
+func setStringToIntListField(raw map[string]any, key string, dst *map[string][]int) {
+	entries, ok := asMap(raw[key])
+	if !ok {
+		return
+	}
+	result := make(map[string][]int)
+	for k, v := range entries {
+		if list, ok := v.([]any); ok {
+			result[k] = toIntSlice(list)
+		}
+	}
+	*dst = result
+}
+
+var (
+	dontReceiveFilterRE = regexp.MustCompile(`if \(net ~ \[([^\]]*)\]\) then \{ print "FloofOS: Prefix rejected by dont-receive filter"; reject; \}`)
+	onlyReceiveFilterRE = regexp.MustCompile(`if ! \(net ~ \[([^\]]*)\]\) then \{ print "FloofOS: Prefix rejected because not in only-receive whitelist"; reject; \}`)
+)
+
+func splitPreImportFilter(filter string) ([]string, []string, string) {
+	var dontReceive, onlyReceive []string
+
+	if m := dontReceiveFilterRE.FindStringSubmatch(filter); m != nil {
+		dontReceive = splitCIDRList(m[1])
+	}
+	if m := onlyReceiveFilterRE.FindStringSubmatch(filter); m != nil {
+		onlyReceive = splitCIDRList(m[1])
+	}
+
+	custom := onlyReceiveFilterRE.ReplaceAllString(dontReceiveFilterRE.ReplaceAllString(filter, ""), "")
+
+	return dontReceive, onlyReceive, strings.TrimSpace(custom)
+}
+
+func splitCIDRList(raw string) []string {
+	var result []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			result = append(result, trimmed)
 		}
 	}
 	return result
@@ -896,9 +894,9 @@ func generatePathvectorYAML() (string, error) {
 	}
 	if len(g.PrefixCommunities) > 0 {
 		sb.WriteString("prefix-communities:\n")
-		for prefix, communities := range g.PrefixCommunities {
+		for _, prefix := range sortedStringKeys(g.PrefixCommunities) {
 			sb.WriteString(fmt.Sprintf("  %q:\n", prefix))
-			for _, comm := range communities {
+			for _, comm := range g.PrefixCommunities[prefix] {
 				sb.WriteString(fmt.Sprintf("    - %q\n", comm))
 			}
 		}
@@ -941,9 +939,9 @@ func generatePathvectorYAML() (string, error) {
 	}
 	if len(g.AuthorizedProviders) > 0 {
 		sb.WriteString("authorized-providers:\n")
-		for prefix, asns := range g.AuthorizedProviders {
+		for _, prefix := range sortedStringKeys(g.AuthorizedProviders) {
 			sb.WriteString(fmt.Sprintf("  %q:\n", prefix))
-			for _, asn := range asns {
+			for _, asn := range g.AuthorizedProviders[prefix] {
 				sb.WriteString(fmt.Sprintf("    - %d\n", asn))
 			}
 		}
@@ -1012,8 +1010,8 @@ func generatePathvectorYAML() (string, error) {
 		}
 		if len(g.Kernel.Statics) > 0 {
 			sb.WriteString("  statics:\n")
-			for net, gw := range g.Kernel.Statics {
-				sb.WriteString(fmt.Sprintf("    %q: %q\n", net, gw))
+			for _, net := range sortedStringKeys(g.Kernel.Statics) {
+				sb.WriteString(fmt.Sprintf("    %q: %q\n", net, g.Kernel.Statics[net]))
 			}
 		}
 		if len(g.Kernel.SRDCommunities) > 0 {
@@ -1060,6 +1058,26 @@ func generatePathvectorYAML() (string, error) {
 			sb.WriteString(fmt.Sprintf("  exit-on-cache-full: %v\n", *g.Optimizer.ExitOnCacheFull))
 		}
 	}
+
+	if len(g.MRT) > 0 {
+		sb.WriteString("\nmrt:\n")
+		for _, name := range sortedStringKeys(g.MRT) {
+			m := g.MRT[name]
+			sb.WriteString(fmt.Sprintf("  %s:\n", name))
+			if m.File != "" {
+				sb.WriteString(fmt.Sprintf("    file: %q\n", m.File))
+			}
+			if m.Interval > 0 {
+				sb.WriteString(fmt.Sprintf("    interval: %d\n", m.Interval))
+			}
+			if m.Table != "" {
+				sb.WriteString(fmt.Sprintf("    table: %q\n", m.Table))
+			}
+		}
+	}
+
+	writeRawMapYAML(&sb, "vrrp", g.VRRP)
+	writeRawMapYAML(&sb, "bfd", g.BFD)
 
 	if len(bgpConfig.Templates) > 0 {
 		sb.WriteString("\ntemplates:\n")
@@ -1306,9 +1324,9 @@ func writePeerYAML(sb *strings.Builder, p *BGPPeer, indent string) {
 
 	if len(p.PrefixCommunities) > 0 {
 		sb.WriteString(fmt.Sprintf("%sprefix-communities:\n", indent))
-		for prefix, communities := range p.PrefixCommunities {
+		for _, prefix := range sortedStringKeys(p.PrefixCommunities) {
 			sb.WriteString(fmt.Sprintf("%s  %q:\n", indent, prefix))
-			for _, comm := range communities {
+			for _, comm := range p.PrefixCommunities[prefix] {
 				sb.WriteString(fmt.Sprintf("%s    - %q\n", indent, comm))
 			}
 		}
@@ -1316,23 +1334,25 @@ func writePeerYAML(sb *strings.Builder, p *BGPPeer, indent string) {
 
 	if len(p.ASPrefs) > 0 {
 		sb.WriteString(fmt.Sprintf("%sas-prefs:\n", indent))
-		for asn, pref := range p.ASPrefs {
-			sb.WriteString(fmt.Sprintf("%s  %d: %d\n", indent, asn, pref))
+		asns := make([]int, 0, len(p.ASPrefs))
+		for asn := range p.ASPrefs {
+			asns = append(asns, asn)
+		}
+		sort.Ints(asns)
+		for _, asn := range asns {
+			sb.WriteString(fmt.Sprintf("%s  %d: %d\n", indent, asn, p.ASPrefs[asn]))
 		}
 	}
 
 	if len(p.CommunityPrefs) > 0 {
 		sb.WriteString(fmt.Sprintf("%scommunity-prefs:\n", indent))
-		for comm, pref := range p.CommunityPrefs {
-			sb.WriteString(fmt.Sprintf("%s  %q: %d\n", indent, comm, pref))
+		for _, comm := range sortedStringKeys(p.CommunityPrefs) {
+			sb.WriteString(fmt.Sprintf("%s  %q: %d\n", indent, comm, p.CommunityPrefs[comm]))
 		}
 	}
 
-	preImportFilter := generatePreImportFilter(p)
-	if preImportFilter != "" {
+	if preImportFilter := generatePreImportFilter(p); preImportFilter != "" {
 		sb.WriteString(fmt.Sprintf("%spre-import-filter: %q\n", indent, preImportFilter))
-	} else if p.PreImportFilter != "" {
-		sb.WriteString(fmt.Sprintf("%spre-import-filter: %q\n", indent, p.PreImportFilter))
 	}
 	if p.PostImportFilter != "" {
 		sb.WriteString(fmt.Sprintf("%spost-import-filter: %q\n", indent, p.PostImportFilter))
@@ -1345,6 +1365,31 @@ func writePeerYAML(sb *strings.Builder, p *BGPPeer, indent string) {
 	}
 	if p.PreExportFinal != "" {
 		sb.WriteString(fmt.Sprintf("%spre-export-final: %q\n", indent, p.PreExportFinal))
+	}
+}
+
+func sortedStringKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func writeRawMapYAML(sb *strings.Builder, key string, data map[string]any) {
+	if len(data) == 0 {
+		return
+	}
+
+	out, err := yaml.Marshal(data)
+	if err != nil {
+		return
+	}
+
+	sb.WriteString(fmt.Sprintf("\n%s:\n", key))
+	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		sb.WriteString(fmt.Sprintf("  %s\n", line))
 	}
 }
 
@@ -1365,6 +1410,10 @@ func generatePreImportFilter(p *BGPPeer) string {
 	if len(p.OnlyReceive) > 0 {
 		cidrs := strings.Join(p.OnlyReceive, ", ")
 		parts = append(parts, fmt.Sprintf("if ! (net ~ [ %s ]) then { print \"FloofOS: Prefix rejected because not in only-receive whitelist\"; reject; }", cidrs))
+	}
+
+	if p.PreImportFilter != "" {
+		parts = append(parts, p.PreImportFilter)
 	}
 
 	return strings.Join(parts, " ")

@@ -5989,7 +5989,7 @@ func showDeleteBGPHelp(args []string) {
 	case "bogon-asns":
 		if bgpConfig != nil && len(bgpConfig.Global.BogonASNs) > 0 {
 			for _, v := range bgpConfig.Global.BogonASNs {
-				fmt.Printf("  %d\n", v)
+				fmt.Printf("  %s\n", v)
 			}
 		} else {
 			fmt.Println("  <ASN>                                   ASN to remove")

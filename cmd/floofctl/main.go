@@ -4506,6 +4506,8 @@ func executeFloofOS(line string) {
 				}
 				if err := os.WriteFile(pathvectorFile, []byte(yamlContent), 0644); err != nil {
 					fmt.Printf("Error: Failed to write pathvector.yml: %v\n", err)
+				} else if err := saveBGPState(); err != nil {
+					fmt.Printf("Warning: Failed to save BGP state: %v\n", err)
 				}
 			}
 		}
