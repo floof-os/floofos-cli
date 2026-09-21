@@ -151,11 +151,12 @@ func (r *Readline) Readline() (string, error) {
 
 				if len(completions) == 1 {
 					completion := strings.TrimSpace(completions[0])
+					sep := completionSeparator(completion)
 
 					if strings.HasPrefix(strings.ToLower(completion), strings.ToLower(strings.TrimSpace(currentLine))) {
 						newLine := completion
 						if !strings.HasSuffix(newLine, " ") {
-							newLine += " "
+							newLine += sep
 						}
 						line = []byte(newLine)
 						pos = len(line)
@@ -163,7 +164,7 @@ func (r *Readline) Readline() (string, error) {
 					} else {
 						words := strings.Fields(currentLine)
 						if len(words) == 0 {
-							newLine := completion + " "
+							newLine := completion + sep
 							line = []byte(newLine)
 							pos = len(line)
 							r.redrawLine(line, pos)
@@ -172,18 +173,18 @@ func (r *Readline) Readline() (string, error) {
 							endsWithSpace := len(currentLine) > 0 && currentLine[len(currentLine)-1] == ' '
 
 							if endsWithSpace {
-								newLine := currentLine + completion + " "
+								newLine := currentLine + completion + sep
 								line = []byte(newLine)
 								pos = len(line)
 								r.redrawLine(line, pos)
 							} else if strings.HasPrefix(strings.ToLower(completion), strings.ToLower(lastWord)) {
 								prefix := currentLine[:len(currentLine)-len(lastWord)]
-								newLine := prefix + completion + " "
+								newLine := prefix + completion + sep
 								line = []byte(newLine)
 								pos = len(line)
 								r.redrawLine(line, pos)
 							} else {
-								newLine := currentLine + " " + completion + " "
+								newLine := currentLine + " " + completion + sep
 								line = []byte(newLine)
 								pos = len(line)
 								r.redrawLine(line, pos)
@@ -298,6 +299,13 @@ func (r *Readline) Close() {
 	if r.termState != nil {
 		term.Restore(r.fd, r.termState)
 	}
+}
+
+func completionSeparator(completion string) string {
+	if strings.HasSuffix(completion, "/") {
+		return ""
+	}
+	return " "
 }
 
 func findCommonPrefix(strs []string) string {

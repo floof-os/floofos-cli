@@ -4744,6 +4744,44 @@ func getBGPPolicyNames() []string {
 	return names
 }
 
+var bgpGlobalValueArity = map[string]int{
+	"asn":                     1,
+	"router-id":               1,
+	"prefixes":                1,
+	"local-communities":       1,
+	"origin-communities":      1,
+	"prefix-communities":      2,
+	"authorized-providers":    2,
+	"blocklist":               1,
+	"blocklist-urls":          1,
+	"blocklist-files":         1,
+	"bogon-asns":              1,
+	"transit-asns":            1,
+	"bogons4":                 1,
+	"bogons6":                 1,
+	"rtr-server":              1,
+	"irr-server":              1,
+	"irr-query-timeout":       1,
+	"bgpq-args":               1,
+	"peeringdb-api-key":       1,
+	"peeringdb-url":           1,
+	"peeringdb-query-timeout": 1,
+	"source4":                 1,
+	"source6":                 1,
+	"confederation":           1,
+	"raw-config":              1,
+}
+
+var bgpPeerValueArity = map[string]int{
+	"remote-as":   1,
+	"neighbor":    1,
+	"description": 1,
+	"tags":        1,
+	"policy":      1,
+	"prefixes":    1,
+	"as-set":      1,
+}
+
 func showBGPHelp(args []string) {
 	if len(args) == 0 {
 		fmt.Println("  accept-default                          Should default routes be accepted?")
@@ -4764,6 +4802,7 @@ func showBGPHelp(args []string) {
 		fmt.Println("  irr-server <STR>                        Internet routing registry server")
 		fmt.Println("  keep-filtered                           Should filtered routes be kept in memory?")
 		fmt.Println("  local-communities <TAG>                 Communities to add to locally originated prefixes")
+		fmt.Println("  logging                                 BGP log viewer control")
 		fmt.Println("  merge-paths                             Build ECMP routes from best and equivalent routes")
 		fmt.Println("  no-accept                               Don't accept any routes from any peer")
 		fmt.Println("  no-announce                             Don't announce any routes to any peer")
@@ -4790,7 +4829,35 @@ func showBGPHelp(args []string) {
 		return
 	}
 
+	if arity, ok := bgpGlobalValueArity[args[0]]; ok && len(args) > arity {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
+	if isBGPGlobalFlag(args[0]) && len(args) >= 2 {
+		if len(args) == 2 && args[1] == "disable" {
+			fmt.Println("  <cr>                                    Apply configuration")
+		} else {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
+		return
+	}
+
 	switch args[0] {
+	case "logging":
+		switch len(args) {
+		case 1:
+			fmt.Println("  disable                                 Disable the BGP log viewer")
+			fmt.Println("  enable                                  Enable the BGP log viewer")
+		case 2:
+			if args[1] == "enable" || args[1] == "disable" {
+				fmt.Println("  <cr>                                    Apply configuration")
+				return
+			}
+			fmt.Printf("unknown input `%s?'\n", args[1])
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
 	case "asn":
 		fmt.Println("  <1-4294967295>                          Autonomous System Number")
 	case "router-id":
@@ -5036,6 +5103,20 @@ func showBGPPeerHelp(args []string) {
 		fmt.Println("  session                                 BGP session configuration")
 		fmt.Println("  shutdown                                Should the sessions be disabled?")
 		fmt.Println("  tags <STR>                              Peer tags")
+		return
+	}
+
+	if arity, ok := bgpPeerValueArity[args[0]]; ok && len(args) > arity {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
+	if args[0] == "shutdown" && len(args) >= 2 {
+		if len(args) == 2 && args[1] == "disable" {
+			fmt.Println("  <cr>                                    Apply configuration")
+		} else {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
 		return
 	}
 
@@ -5375,6 +5456,8 @@ func showBGPHookHelp(args []string) {
 }
 
 func showDeleteBGPHelp(args []string) {
+	ensureBGPConfigLoaded()
+
 	if len(args) == 0 {
 		fmt.Println("  accept-default                          Remove accept-default flag")
 		if bgpConfig != nil && bgpConfig.Global.ASN > 0 {

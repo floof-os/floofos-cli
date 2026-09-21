@@ -10,19 +10,23 @@
 package security
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
-	"time"
 )
 
 const (
 	nftablesConfigDir        = "/etc/nftables.d"
-	nftablesConfigFile       = "/etc/nftables.conf"
 	floofosRulesFile         = "/etc/nftables.d/floofos.nft"
+	firewallSettingsFile     = "/etc/floofctl/firewall.json"
 	nftablesDataplaneService = "nftables-dataplane.service"
+	dataplaneNamespace       = "dataplane"
+	defaultSSHRateLimit      = 5
 )
 
 type FirewallRule struct {
@@ -31,6 +35,219 @@ type FirewallRule struct {
 	Port       string
 	SrcAddress string
 	Action     string
+	Chain      string
+}
+
+type FirewallCounter struct {
+	Name    string
+	Chain   string
+	Packets uint64
+	Bytes   uint64
+}
+
+type firewallSettings struct {
+	SSHRateLimit int `json:"ssh_rate_limit"`
+}
+
+var (
+	counterPattern = regexp.MustCompile(`counter packets (\d+) bytes (\d+)`)
+	commentPattern = regexp.MustCompile(`comment "([^"]+)"`)
+	chainPattern   = regexp.MustCompile(`^chain ([a-zA-Z0-9_-]+) \{`)
+	handlePattern  = regexp.MustCompile(`# handle (\d+)`)
+	srcPattern     = regexp.MustCompile(`ip6? saddr ([0-9a-fA-F:./]+)`)
+)
+
+func DataplaneNamespaceReady() bool {
+	for _, base := range []string{"/var/run/netns/", "/run/netns/"} {
+		if _, err := os.Stat(base + dataplaneNamespace); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func nftCommand(args ...string) *exec.Cmd {
+	if DataplaneNamespaceReady() {
+		return exec.Command("ip", append([]string{"netns", "exec", dataplaneNamespace, "nft"}, args...)...)
+	}
+	return exec.Command("nft", args...)
+}
+
+func FirewallTableExists() bool {
+	return nftCommand("list", "table", "inet", "floofos").Run() == nil
+}
+
+func readFirewallSettings() firewallSettings {
+	settings := firewallSettings{SSHRateLimit: defaultSSHRateLimit}
+
+	data, err := os.ReadFile(firewallSettingsFile)
+	if err != nil {
+		return settings
+	}
+
+	var stored firewallSettings
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return settings
+	}
+
+	if stored.SSHRateLimit > 0 {
+		settings.SSHRateLimit = stored.SSHRateLimit
+	}
+
+	return settings
+}
+
+func writeFirewallSettings(settings firewallSettings) error {
+	if err := os.MkdirAll(filepath.Dir(firewallSettingsFile), 0755); err != nil {
+		return fmt.Errorf("failed to create config dir: %w", err)
+	}
+
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to encode settings: %w", err)
+	}
+
+	return os.WriteFile(firewallSettingsFile, data, 0644)
+}
+
+func GetSSHRateLimit() int {
+	return readFirewallSettings().SSHRateLimit
+}
+
+func managementPort() int {
+	port, err := GetSSHPort()
+	if err != nil || port <= 0 {
+		return 22
+	}
+	return port
+}
+
+func neighborChainRules() []string {
+	return []string{
+		`meta l4proto ipv6-icmp icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } counter accept comment "system-ndp"`,
+		`meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } counter accept comment "system-icmpv6-error"`,
+		`meta l4proto ipv6-icmp icmpv6 type echo-request limit rate 10/second counter accept comment "system-icmpv6-echo"`,
+		`meta l4proto icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "system-icmp-error"`,
+		`meta l4proto icmp icmp type echo-request limit rate 10/second counter accept comment "system-icmp-echo"`,
+	}
+}
+
+func systemChainRules() []string {
+	return []string{
+		fmt.Sprintf(`tcp dport %d ct state new limit rate %d/minute counter accept comment "system-ssh"`, managementPort(), readFirewallSettings().SSHRateLimit),
+		`tcp dport 179 counter accept comment "system-bgp"`,
+		`tcp sport 179 counter accept comment "system-bgp-out"`,
+		`udp dport 3784-3785 counter accept comment "system-bfd"`,
+		`udp sport 3784-3785 counter accept comment "system-bfd-out"`,
+		`udp dport 4784 counter accept comment "system-bfd-multihop"`,
+		`udp sport 4784 counter accept comment "system-bfd-multihop-out"`,
+		`udp dport 161 counter accept comment "system-snmp"`,
+	}
+}
+
+func baseRuleset() string {
+	var builder strings.Builder
+
+	builder.WriteString("#!/usr/sbin/nft -f\n\n")
+	builder.WriteString("table inet floofos\n")
+	builder.WriteString("delete table inet floofos\n\n")
+	builder.WriteString("table inet floofos {\n")
+	builder.WriteString("\tset blacklist4 {\n\t\ttype ipv4_addr\n\t\tflags timeout\n\t}\n\n")
+	builder.WriteString("\tset blacklist6 {\n\t\ttype ipv6_addr\n\t\tflags timeout\n\t}\n\n")
+
+	builder.WriteString("\tchain neighbor {\n")
+	for _, rule := range neighborChainRules() {
+		builder.WriteString("\t\t" + rule + "\n")
+	}
+	builder.WriteString("\t}\n\n")
+
+	builder.WriteString("\tchain system {\n")
+	for _, rule := range systemChainRules() {
+		builder.WriteString("\t\t" + rule + "\n")
+	}
+	builder.WriteString("\t}\n\n")
+
+	builder.WriteString("\tchain custom {\n\t}\n\n")
+
+	builder.WriteString("\tchain input {\n")
+	builder.WriteString("\t\ttype filter hook input priority 0; policy drop;\n\n")
+	builder.WriteString("\t\tiif \"lo\" accept\n")
+	builder.WriteString("\t\tip saddr @blacklist4 counter drop comment \"system-blacklist\"\n")
+	builder.WriteString("\t\tip6 saddr @blacklist6 counter drop comment \"system-blacklist6\"\n")
+	builder.WriteString("\t\tct state established,related accept\n")
+	builder.WriteString("\t\tct state invalid counter drop\n")
+	builder.WriteString("\t\tjump neighbor\n")
+	builder.WriteString("\t\tjump system\n")
+	builder.WriteString("\t\tjump custom\n")
+	builder.WriteString("\t\tcounter log prefix \"floofos-drop: \" level info drop\n")
+	builder.WriteString("\t}\n\n")
+
+	builder.WriteString("\tchain forward {\n\t\ttype filter hook forward priority 0; policy accept;\n\t}\n\n")
+	builder.WriteString("\tchain output {\n\t\ttype filter hook output priority 0; policy accept;\n\t}\n")
+	builder.WriteString("}\n")
+
+	return builder.String()
+}
+
+func applyRuleset(content string) error {
+	if err := os.MkdirAll(nftablesConfigDir, 0755); err != nil {
+		return fmt.Errorf("failed to create nftables config dir: %w", err)
+	}
+
+	staged := floofosRulesFile + ".staged"
+	if err := os.WriteFile(staged, []byte(content), 0644); err != nil {
+		return fmt.Errorf("failed to write ruleset: %w", err)
+	}
+
+	if output, err := nftCommand("-c", "-f", staged).CombinedOutput(); err != nil {
+		os.Remove(staged)
+		return fmt.Errorf("ruleset rejected by nftables: %w\nOutput: %s", err, output)
+	}
+
+	if output, err := nftCommand("-f", staged).CombinedOutput(); err != nil {
+		os.Remove(staged)
+		return fmt.Errorf("failed to load firewall rules: %w\nOutput: %s", err, output)
+	}
+
+	return os.Rename(staged, floofosRulesFile)
+}
+
+func existingCustomRules() []string {
+	output, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
+	if err != nil {
+		return nil
+	}
+
+	return parseCustomRuleBodies(string(output))
+}
+
+func parseCustomRuleBodies(rulesetStr string) []string {
+	var rules []string
+
+	for _, line := range strings.Split(rulesetStr, "\n") {
+		line = strings.TrimSpace(line)
+
+		matches := commentPattern.FindStringSubmatch(line)
+		if len(matches) < 2 || strings.HasPrefix(matches[1], "system-") {
+			continue
+		}
+
+		rules = append(rules, handlePattern.ReplaceAllString(line, ""))
+	}
+
+	return rules
+}
+
+func rulesetIsCurrent() bool {
+	output, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
+	if err != nil {
+		return false
+	}
+
+	ruleset := string(output)
+	return strings.Contains(ruleset, "chain custom") &&
+		strings.Contains(ruleset, "chain system") &&
+		strings.Contains(ruleset, "system-ndp")
 }
 
 func EnableFirewall() error {
@@ -38,87 +255,30 @@ func EnableFirewall() error {
 		return fmt.Errorf("nftables not installed: %w", err)
 	}
 
-	if err := os.MkdirAll(nftablesConfigDir, 0755); err != nil {
-		return fmt.Errorf("failed to create nftables config dir: %w", err)
+	if !DataplaneNamespaceReady() {
+		fmt.Println("Warning: dataplane namespace not found, rules apply to the default namespace")
 	}
 
-	cmd := exec.Command("nft", "list", "table", "inet", "floofos")
-	if _, err := cmd.CombinedOutput(); err != nil {
-		baseRules := `#!/usr/sbin/nft -f
+	if !rulesetIsCurrent() {
+		preserved := existingCustomRules()
 
-table inet floofos {
-	chain input {
-		type filter hook input priority 0; policy drop;
-		
-		iif "lo" accept
-		ct state established,related accept
-		tcp dport 22 ct state new limit rate 5/minute accept comment "system-ssh"
-		tcp dport 179 accept comment "system-bgp"
-		tcp sport 179 accept comment "system-bgp-out"
-		udp dport 3784-3785 accept comment "system-bfd"
-		udp sport 3784-3785 accept comment "system-bfd-out"
-		udp dport 161 accept comment "system-snmp"
-		ct state invalid drop
-		counter log prefix "floofos-drop: " drop
-	}
-
-	chain forward {
-		type filter hook forward priority 0; policy accept;
-	}
-
-	chain output {
-		type filter hook output priority 0; policy accept;
-	}
-}
-`
-		if err := os.WriteFile(floofosRulesFile, []byte(baseRules), 0644); err != nil {
-			return fmt.Errorf("failed to create base rules: %w", err)
+		if err := applyRuleset(baseRuleset()); err != nil {
+			return err
 		}
-	} else {
-		output, _ := cmd.CombinedOutput()
-		rulesetStr := string(output)
 
-		if !strings.Contains(rulesetStr, `comment "system-`) {
-			fmt.Println("Note: Upgrading firewall rules with system tags...")
+		for _, rule := range preserved {
+			if output, err := nftCommand("add", "rule", "inet", "floofos", "custom", rule).CombinedOutput(); err != nil {
+				fmt.Printf("Warning: Could not carry over rule %q: %s\n", rule, strings.TrimSpace(string(output)))
+				continue
+			}
+			fmt.Printf("Carried over custom rule: %s\n", rule)
+		}
 
-			exec.Command("nft", "delete", "table", "inet", "floofos").Run()
-
-			baseRules := `#!/usr/sbin/nft -f
-
-table inet floofos {
-	chain input {
-		type filter hook input priority 0; policy drop;
-		
-		iif "lo" accept
-		ct state established,related accept
-		tcp dport 22 ct state new limit rate 5/minute accept comment "system-ssh"
-		tcp dport 179 accept comment "system-bgp"
-		tcp sport 179 accept comment "system-bgp-out"
-		udp dport 3784-3785 accept comment "system-bfd"
-		udp sport 3784-3785 accept comment "system-bfd-out"
-		udp dport 161 accept comment "system-snmp"
-		ct state invalid drop
-		counter log prefix "floofos-drop: " drop
-	}
-
-	chain forward {
-		type filter hook forward priority 0; policy accept;
-	}
-
-	chain output {
-		type filter hook output priority 0; policy accept;
-	}
-}
-`
-			if err := os.WriteFile(floofosRulesFile, []byte(baseRules), 0644); err != nil {
-				return fmt.Errorf("failed to create base rules: %w", err)
+		if len(preserved) > 0 {
+			if err := saveRuleset(); err != nil {
+				return err
 			}
 		}
-	}
-
-	loadCmd := exec.Command("nft", "-f", floofosRulesFile)
-	if output, err := loadCmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to load firewall rules: %w\nOutput: %s", err, output)
 	}
 
 	exec.Command("systemctl", "unmask", nftablesDataplaneService).Run()
@@ -133,13 +293,11 @@ table inet floofos {
 		return fmt.Errorf("failed to start nftables: %w\nOutput: %s", err, output)
 	}
 
-	fmt.Println("firewall enabled")
 	return nil
 }
 
 func DisableFirewall() error {
-	flushCmd := exec.Command("nft", "flush", "ruleset")
-	flushCmd.Run()
+	nftCommand("delete", "table", "inet", "floofos").Run()
 
 	stopCmd := exec.Command("systemctl", "stop", nftablesDataplaneService)
 	if output, err := stopCmd.CombinedOutput(); err != nil {
@@ -162,155 +320,199 @@ func GetFirewallStatus() (string, error) {
 
 	status := strings.TrimSpace(string(serviceOutput))
 	if err != nil {
-		if status == "inactive" {
+		if status == "inactive" || status == "failed" {
 			return "Firewall: disabled\n\nTo enable: set security firewall enable", nil
 		}
 		return "unknown", fmt.Errorf("failed to check status: %w", err)
 	}
 
-	cmd = exec.Command("nft", "list", "table", "inet", "floofos")
-	rulesetOutput, err := cmd.CombinedOutput()
+	rulesetOutput, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
 	if err != nil {
 		return "Firewall: enabled\nError: Unable to list rules", nil
 	}
 
-	rulesetStr := string(rulesetOutput)
-	rules := parseFirewallRules(rulesetStr)
+	rules := parseFirewallRules(string(rulesetOutput))
 
 	acceptCount := 0
 	dropCount := 0
 	for _, rule := range rules {
 		if rule.Action == "accept" {
 			acceptCount++
-		} else if rule.Action == "drop" {
+		} else {
 			dropCount++
 		}
 	}
 
-	statInfo, _ := os.Stat(floofosRulesFile)
-	var lastModified string
-	if statInfo != nil {
+	lastModified := "unknown"
+	if statInfo, statErr := os.Stat(floofosRulesFile); statErr == nil {
 		lastModified = statInfo.ModTime().Format("2006-01-02 15:04:05")
-	} else {
-		lastModified = "unknown"
 	}
 
 	output.WriteString("Firewall: enabled\n")
+	output.WriteString(fmt.Sprintf("Namespace: %s\n", activeNamespace()))
 	output.WriteString("Policy: input drop, forward accept, output accept\n")
 	output.WriteString(fmt.Sprintf("Rules: %d active (%d accept, %d drop)\n", acceptCount+dropCount, acceptCount, dropCount))
+	output.WriteString(fmt.Sprintf("SSH rate limit: %d connections/minute\n", GetSSHRateLimit()))
 	output.WriteString(fmt.Sprintf("Last modified: %s\n", lastModified))
 
-	output.WriteString("Control plane: protected\n")
+	if DataplaneNamespaceReady() {
+		output.WriteString("Control plane: protected\n")
+	} else {
+		output.WriteString("Control plane: unprotected (dataplane namespace missing)\n")
+	}
 
 	return output.String(), nil
 }
 
+func activeNamespace() string {
+	if DataplaneNamespaceReady() {
+		return dataplaneNamespace
+	}
+	return "default"
+}
+
 func ListFirewallRules() (string, error) {
-	cmd := exec.Command("nft", "list", "table", "inet", "floofos")
-	output, err := cmd.CombinedOutput()
+	output, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
 	if err != nil {
-		if strings.Contains(string(output), "No such file or directory") ||
-			strings.Contains(err.Error(), "exit status 1") {
-			return "Firewall is currently disabled\n\nTo enable: set security firewall enable", nil
-		}
-		return "", fmt.Errorf("failed to list rules: %w\nOutput: %s", err, output)
+		return "Firewall is currently disabled\n\nTo enable: set security firewall enable", nil
 	}
 
-	rulesetStr := string(output)
-	rules := parseFirewallRules(rulesetStr)
-
+	rules := parseFirewallRules(string(output))
 	if len(rules) == 0 {
-		return "No custom rules configured (system rules active)", nil
+		return "No rules configured", nil
 	}
 
 	var result strings.Builder
-	result.WriteString(fmt.Sprintf("%-20s %-8s %-15s %-15s %s\n", "Name", "Protocol", "Source", "Dest Port", "Action"))
+	result.WriteString(fmt.Sprintf("%-24s %-8s %-18s %-16s %-8s %s\n", "Name", "Protocol", "Source", "Dest Port", "Action", "Origin"))
 
 	for _, rule := range rules {
 		src := rule.SrcAddress
 		if src == "" {
 			src = "any"
 		}
-		result.WriteString(fmt.Sprintf("%-20s %-8s %-15s %-15s %s\n",
-			rule.Name, rule.Protocol, src, rule.Port, rule.Action))
+		result.WriteString(fmt.Sprintf("%-24s %-8s %-18s %-16s %-8s %s\n",
+			rule.Name, rule.Protocol, src, rule.Port, rule.Action, rule.Chain))
 	}
 
 	return result.String(), nil
 }
 
-func parseFirewallRules(rulesetStr string) []FirewallRule {
-	var rules []FirewallRule
+func GetFirewallCounters() (string, error) {
+	output, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
+	if err != nil {
+		return "Firewall is currently disabled\n\nTo enable: set security firewall enable", nil
+	}
 
-	lines := strings.Split(rulesetStr, "\n")
-	for _, line := range lines {
+	counters := parseFirewallCounters(string(output))
+	if len(counters) == 0 {
+		return "No counters available", nil
+	}
+
+	var result strings.Builder
+	result.WriteString(fmt.Sprintf("%-26s %-10s %14s %16s\n", "Rule", "Chain", "Packets", "Bytes"))
+
+	for _, counter := range counters {
+		result.WriteString(fmt.Sprintf("%-26s %-10s %14d %16d\n",
+			counter.Name, counter.Chain, counter.Packets, counter.Bytes))
+	}
+
+	return result.String(), nil
+}
+
+func parseFirewallCounters(rulesetStr string) []FirewallCounter {
+	var counters []FirewallCounter
+	chain := ""
+
+	for _, line := range strings.Split(rulesetStr, "\n") {
 		line = strings.TrimSpace(line)
 
-		if !strings.Contains(line, "accept") && !strings.Contains(line, "drop") {
+		if matches := chainPattern.FindStringSubmatch(line); len(matches) > 1 {
+			chain = matches[1]
 			continue
 		}
 
-		if strings.Contains(line, "type filter hook") ||
-			strings.Contains(line, "policy") ||
-			strings.Contains(line, "iif") ||
-			strings.Contains(line, "counter log prefix") ||
-			strings.Contains(line, "ct state established") ||
-			strings.Contains(line, "ct state invalid") {
+		matches := counterPattern.FindStringSubmatch(line)
+		if len(matches) < 3 {
+			continue
+		}
+
+		name := "unnamed"
+		switch {
+		case commentPattern.MatchString(line):
+			name = commentPattern.FindStringSubmatch(line)[1]
+		case strings.Contains(line, "log prefix"):
+			name = "default-drop"
+		case strings.Contains(line, "ct state invalid"):
+			name = "invalid-state"
+		}
+
+		packets, _ := strconv.ParseUint(matches[1], 10, 64)
+		octets, _ := strconv.ParseUint(matches[2], 10, 64)
+
+		counters = append(counters, FirewallCounter{
+			Name:    name,
+			Chain:   chain,
+			Packets: packets,
+			Bytes:   octets,
+		})
+	}
+
+	return counters
+}
+
+func parseFirewallRules(rulesetStr string) []FirewallRule {
+	var rules []FirewallRule
+	chain := ""
+
+	for _, line := range strings.Split(rulesetStr, "\n") {
+		line = strings.TrimSpace(line)
+
+		if matches := chainPattern.FindStringSubmatch(line); len(matches) > 1 {
+			chain = matches[1]
+			continue
+		}
+
+		if chain != "system" && chain != "custom" {
+			continue
+		}
+
+		matches := commentPattern.FindStringSubmatch(line)
+		if len(matches) < 2 {
 			continue
 		}
 
 		rule := FirewallRule{
-			Name:       "unnamed",
-			Protocol:   "any",
-			Port:       "any",
-			SrcAddress: "",
-			Action:     "accept",
+			Name:     matches[1],
+			Protocol: "any",
+			Port:     "any",
+			Action:   "accept",
+			Chain:    chain,
 		}
 
-		commentRegex := regexp.MustCompile(`comment "([^"]+)"`)
-		if matches := commentRegex.FindStringSubmatch(line); len(matches) > 1 {
-			rule.Name = matches[1]
-		} else {
-			continue
-		}
-
-		if strings.Contains(line, "tcp dport") {
+		switch {
+		case strings.Contains(line, "tcp dport"):
 			rule.Protocol = "tcp"
-			portRegex := regexp.MustCompile(`tcp dport (\d+)`)
-			if matches := portRegex.FindStringSubmatch(line); len(matches) > 1 {
-				rule.Port = matches[1]
-			}
-		} else if strings.Contains(line, "udp dport") {
+			rule.Port = matchPort(line, `tcp dport ([\d-]+)`)
+		case strings.Contains(line, "udp dport"):
 			rule.Protocol = "udp"
-			portRegex := regexp.MustCompile(`udp dport ([\d-]+)`)
-			if matches := portRegex.FindStringSubmatch(line); len(matches) > 1 {
-				rule.Port = matches[1]
-			}
-		} else if strings.Contains(line, "tcp sport") {
+			rule.Port = matchPort(line, `udp dport ([\d-]+)`)
+		case strings.Contains(line, "tcp sport"):
 			rule.Protocol = "tcp"
-			portRegex := regexp.MustCompile(`tcp sport (\d+)`)
-			if matches := portRegex.FindStringSubmatch(line); len(matches) > 1 {
-				rule.Port = matches[1] + " (src)"
-			}
-		} else if strings.Contains(line, "udp sport") {
+			rule.Port = matchPort(line, `tcp sport ([\d-]+)`) + " (src)"
+		case strings.Contains(line, "udp sport"):
 			rule.Protocol = "udp"
-			portRegex := regexp.MustCompile(`udp sport ([\d-]+)`)
-			if matches := portRegex.FindStringSubmatch(line); len(matches) > 1 {
-				rule.Port = matches[1] + " (src)"
-			}
-		} else if strings.Contains(line, "ip protocol icmp") {
-			rule.Protocol = "icmp"
-			rule.Port = "any"
-		} else if strings.Contains(line, "ip6 nexthdr ipv6-icmp") {
+			rule.Port = matchPort(line, `udp sport ([\d-]+)`) + " (src)"
+		case strings.Contains(line, "icmpv6 type"):
 			rule.Protocol = "icmpv6"
-			rule.Port = "any"
+		case strings.Contains(line, "icmp type"):
+			rule.Protocol = "icmp"
 		}
 
-		srcRegex := regexp.MustCompile(`ip saddr ([0-9./]+)`)
-		if matches := srcRegex.FindStringSubmatch(line); len(matches) > 1 {
-			rule.SrcAddress = matches[1]
+		if srcMatches := srcPattern.FindStringSubmatch(line); len(srcMatches) > 1 {
+			rule.SrcAddress = srcMatches[1]
 		}
 
-		if strings.Contains(line, "drop") {
+		if strings.Contains(line, " drop") || strings.Contains(line, " reject") {
 			rule.Action = "drop"
 		}
 
@@ -320,9 +522,96 @@ func parseFirewallRules(rulesetStr string) []FirewallRule {
 	return rules
 }
 
+func matchPort(line, pattern string) string {
+	if matches := regexp.MustCompile(pattern).FindStringSubmatch(line); len(matches) > 1 {
+		return matches[1]
+	}
+	return "any"
+}
+
+func RuleBlocksManagement(protocol, port, srcAddress, action string) bool {
+	if action != "drop" && action != "reject" {
+		return false
+	}
+
+	switch srcAddress {
+	case "", "any", "0.0.0.0/0", "::/0":
+	default:
+		return false
+	}
+
+	if protocol != "" && protocol != "tcp" {
+		return false
+	}
+
+	return portRangeContains(port, managementPort())
+}
+
+func portRangeContains(spec string, target int) bool {
+	spec = strings.TrimSpace(spec)
+	if spec == "" || spec == "any" {
+		return true
+	}
+
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+
+		if low, high, ok := strings.Cut(part, "-"); ok {
+			start, errStart := strconv.Atoi(strings.TrimSpace(low))
+			end, errEnd := strconv.Atoi(strings.TrimSpace(high))
+			if errStart == nil && errEnd == nil && target >= start && target <= end {
+				return true
+			}
+			continue
+		}
+
+		if value, err := strconv.Atoi(part); err == nil && value == target {
+			return true
+		}
+	}
+
+	return false
+}
+
+func SetSSHRateLimit(limit int) error {
+	if limit < 1 || limit > 1000 {
+		return fmt.Errorf("rate limit must be between 1 and 1000 connections per minute")
+	}
+
+	settings := readFirewallSettings()
+	settings.SSHRateLimit = limit
+	if err := writeFirewallSettings(settings); err != nil {
+		return err
+	}
+
+	return RefreshSystemRules()
+}
+
+func RefreshSystemRules() error {
+	if !FirewallTableExists() {
+		return nil
+	}
+
+	if output, err := nftCommand("flush", "chain", "inet", "floofos", "system").CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to flush system chain: %w\nOutput: %s", err, output)
+	}
+
+	for _, rule := range systemChainRules() {
+		if output, err := nftCommand("add", "rule", "inet", "floofos", "system", rule).CombinedOutput(); err != nil {
+			return fmt.Errorf("failed to install system rule: %w\nOutput: %s", err, output)
+		}
+	}
+
+	return saveRuleset()
+}
+
 func AddFirewallRule(name, protocol, port, srcAddress, action string) error {
 	if name == "" {
 		return fmt.Errorf("rule name cannot be empty")
+	}
+
+	if strings.HasPrefix(name, "system-") {
+		return fmt.Errorf("rule names starting with 'system-' are reserved")
 	}
 
 	validProtocols := map[string]bool{"tcp": true, "udp": true}
@@ -335,44 +624,22 @@ func AddFirewallRule(name, protocol, port, srcAddress, action string) error {
 		return fmt.Errorf("invalid action: %s (must be accept or drop)", action)
 	}
 
-	isSystemRule := strings.HasPrefix(name, "system-")
-	if err := DeleteFirewallRule(name); err == nil {
-		if isSystemRule {
-			fmt.Printf("Warning: Overriding system rule '%s' with custom configuration\n", name)
-		} else {
-			fmt.Printf("Note: Replacing existing rule '%s'\n", name)
-		}
+	if !FirewallTableExists() {
+		return fmt.Errorf("firewall is not enabled (run: set security firewall enable)")
 	}
 
-	if srcAddress == "" {
-		srcAddress = "0.0.0.0/0"
+	if err := DeleteFirewallRule(name); err == nil {
+		fmt.Printf("Note: Replacing existing rule '%s'\n", name)
 	}
 
 	var rule string
-	if protocol == "icmp" || protocol == "" {
-		if srcAddress != "0.0.0.0/0" {
-			if protocol == "icmp" {
-				rule = fmt.Sprintf("ip saddr %s ip protocol icmp %s comment \"%s\"", srcAddress, action, name)
-			} else {
-				rule = fmt.Sprintf("ip saddr %s %s comment \"%s\"", srcAddress, action, name)
-			}
-		} else {
-			if protocol == "icmp" {
-				rule = fmt.Sprintf("ip protocol icmp %s comment \"%s\"", action, name)
-			} else {
-				rule = fmt.Sprintf("%s comment \"%s\"", action, name)
-			}
-		}
+	if srcAddress != "" && srcAddress != "0.0.0.0/0" {
+		rule = fmt.Sprintf("ip saddr %s %s dport %s counter %s comment \"%s\"", srcAddress, protocol, port, action, name)
 	} else {
-		if srcAddress != "0.0.0.0/0" {
-			rule = fmt.Sprintf("ip saddr %s %s dport %s %s comment \"%s\"", srcAddress, protocol, port, action, name)
-		} else {
-			rule = fmt.Sprintf("%s dport %s %s comment \"%s\"", protocol, port, action, name)
-		}
+		rule = fmt.Sprintf("%s dport %s counter %s comment \"%s\"", protocol, port, action, name)
 	}
 
-	cmd := exec.Command("nft", "insert", "rule", "inet", "floofos", "input", "index", "6", rule)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := nftCommand("add", "rule", "inet", "floofos", "custom", rule).CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to add rule: %w\nOutput: %s", err, output)
 	}
 
@@ -380,31 +647,27 @@ func AddFirewallRule(name, protocol, port, srcAddress, action string) error {
 }
 
 func DeleteFirewallRule(name string) error {
-	cmd := exec.Command("nft", "-a", "list", "table", "inet", "floofos")
-	output, err := cmd.CombinedOutput()
+	output, err := nftCommand("-a", "list", "chain", "inet", "floofos", "custom").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("failed to list rules: %w", err)
 	}
 
-	lines := strings.Split(string(output), "\n")
-	var handleToDelete string
-
-	for _, line := range lines {
-		if strings.Contains(line, fmt.Sprintf("comment \"%s\"", name)) {
-			handleRegex := regexp.MustCompile(`# handle (\d+)`)
-			if matches := handleRegex.FindStringSubmatch(line); len(matches) > 1 {
-				handleToDelete = matches[1]
-				break
-			}
+	handle := ""
+	for _, line := range strings.Split(string(output), "\n") {
+		if !strings.Contains(line, fmt.Sprintf("comment \"%s\"", name)) {
+			continue
+		}
+		if matches := handlePattern.FindStringSubmatch(line); len(matches) > 1 {
+			handle = matches[1]
+			break
 		}
 	}
 
-	if handleToDelete == "" {
+	if handle == "" {
 		return fmt.Errorf("rule '%s' not found", name)
 	}
 
-	cmd = exec.Command("nft", "delete", "rule", "inet", "floofos", "input", "handle", handleToDelete)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := nftCommand("delete", "rule", "inet", "floofos", "custom", "handle", handle).CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to delete rule: %w\nOutput: %s", err, output)
 	}
 
@@ -412,20 +675,16 @@ func DeleteFirewallRule(name string) error {
 }
 
 func saveRuleset() error {
-	time.Sleep(100 * time.Millisecond)
-
-	cmd := exec.Command("nft", "list", "ruleset")
-	output, err := cmd.CombinedOutput()
+	output, err := nftCommand("list", "table", "inet", "floofos").CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("failed to list ruleset: %w", err)
+		return fmt.Errorf("failed to list ruleset: %w\nOutput: %s", err, output)
 	}
 
-	header := "#!/usr/sbin/nft -f\n\n"
-	content := header + string(output)
+	var content strings.Builder
+	content.WriteString("#!/usr/sbin/nft -f\n\n")
+	content.WriteString("table inet floofos\n")
+	content.WriteString("delete table inet floofos\n\n")
+	content.Write(output)
 
-	if err := os.WriteFile(floofosRulesFile, []byte(content), 0644); err != nil {
-		return fmt.Errorf("failed to save ruleset: %w", err)
-	}
-
-	return nil
+	return os.WriteFile(floofosRulesFile, []byte(content.String()), 0644)
 }

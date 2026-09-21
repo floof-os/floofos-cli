@@ -317,6 +317,10 @@ func SetSSHPort(port int) error {
 		fmt.Printf("Warning: failed to update fail2ban SSH port: %v\n", err)
 	}
 
+	if err := RefreshSystemRules(); err != nil {
+		fmt.Printf("Warning: failed to update firewall SSH rule: %v\n", err)
+	}
+
 	if err := restartSSHService(); err != nil {
 		return err
 	}
@@ -431,43 +435,18 @@ func GetSSHPort() (int, error) {
 }
 
 func updateFail2banSSHPort(port int) error {
-	fail2banConfig := "/etc/fail2ban/jail.d/floofos.local"
-
-	data, err := os.ReadFile(fail2banConfig)
-	if err != nil {
+	if _, err := os.Stat(fail2banFloofLocal); err != nil {
 		return nil
 	}
 
-	config := string(data)
-	lines := strings.Split(config, "\n")
+	settings := readFail2banSettings()
+	settings.Port = port
 
-	found := false
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "port") {
-			lines[i] = fmt.Sprintf("port = %d", port)
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		for i, line := range lines {
-			if strings.Contains(line, "[sshd]") {
-				lines = append(lines[:i+1], append([]string{fmt.Sprintf("port = %d", port)}, lines[i+1:]...)...)
-				break
-			}
-		}
-	}
-
-	newConfig := strings.Join(lines, "\n")
-	if err := os.WriteFile(fail2banConfig, []byte(newConfig), 0644); err != nil {
+	if err := writeFail2banJail(settings); err != nil {
 		return fmt.Errorf("failed to write fail2ban config: %w", err)
 	}
 
-	exec.Command("fail2ban-client", "reload").Run()
-
-	return nil
+	return reloadFail2ban()
 }
 
 func SetListenAddress(address string) error {

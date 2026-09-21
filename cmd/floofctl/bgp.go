@@ -226,6 +226,12 @@ func ensureBGPMaps() {
 	}
 }
 
+func ensureBGPConfigLoaded() {
+	if bgpConfig == nil {
+		loadBGPState()
+	}
+}
+
 func loadBGPState() error {
 	ensureBGPMaps()
 
@@ -255,8 +261,10 @@ func loadBGPState() error {
 	return nil
 }
 
+var bgpStateFrozen = false
+
 func saveBGPState() error {
-	if bgpConfig == nil {
+	if bgpConfig == nil || bgpStateFrozen {
 		return nil
 	}
 
@@ -1474,4 +1482,49 @@ func resetBGPConfig() {
 		Templates: make(map[string]*BGPPeer),
 		Peers:     make(map[string]*BGPPeer),
 	}
+}
+
+func yamlTopLevelKeys(data []byte) map[string]bool {
+	keys := make(map[string]bool)
+
+	var document map[string]any
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return keys
+	}
+
+	for key, value := range document {
+		keys[key] = true
+
+		nested, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		for name, entry := range nested {
+			child, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			for field := range child {
+				keys[key+"."+name+"."+field] = true
+			}
+		}
+	}
+
+	return keys
+}
+
+func droppedYAMLKeys(original, rendered []byte) []string {
+	before := yamlTopLevelKeys(original)
+	after := yamlTopLevelKeys(rendered)
+
+	var dropped []string
+	for key := range before {
+		if !after[key] {
+			dropped = append(dropped, key)
+		}
+	}
+
+	sort.Strings(dropped)
+	return dropped
 }
