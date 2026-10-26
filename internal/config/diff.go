@@ -34,12 +34,17 @@ func index(statements []string) (map[string]string, []string) {
 	var keys []string
 
 	for _, statement := range statements {
-		normalized := Normalize(statement)
-		if normalized == "" {
+		tokens := Tokenize(statement)
+		if len(tokens) == 0 {
 			continue
 		}
 
-		key := Key(normalized)
+		normalized := statement
+		if joinedLength(tokens) != len(statement) {
+			normalized = strings.Join(tokens, " ")
+		}
+
+		key := keyFromTokens(tokens)
 		if _, seen := byKey[key]; !seen {
 			keys = append(keys, key)
 		}

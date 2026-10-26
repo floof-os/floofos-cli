@@ -5090,7 +5090,7 @@ func showBGPPeerHelp(args []string) {
 	if len(args) == 0 {
 		fmt.Println("  capability                              BGP capability configuration")
 		fmt.Println("  community                               BGP community configuration")
-		fmt.Println("  description \"<STR>\"                   Peer description")
+		fmt.Println("  description \"<STR>\"                     Peer description")
 		fmt.Println("  filter                                  Route filtering configuration")
 		fmt.Println("  hook                                    BIRD configuration hooks")
 		fmt.Println("  limit                                   Prefix limit configuration")
@@ -5172,7 +5172,12 @@ func showBGPSessionHelp(args []string) {
 		fmt.Println("  multihop                                Should BGP multihop be enabled?")
 		fmt.Println("  neighbor-port <INT>                     Neighbor TCP port")
 		fmt.Println("  passive                                 Should we listen passively?")
-		fmt.Println("  password \"<STR>\"                      BGP MD5 password")
+		fmt.Println("  password \"<STR>\"                        BGP MD5 password")
+		return
+	}
+
+	if bgpSubHelpComplete(showBGPSessionHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
 		return
 	}
 
@@ -5193,9 +5198,6 @@ func showBGPSessionHelp(args []string) {
 
 func showBGPPeerRouteHelp(args []string) {
 	if len(args) == 0 {
-		fmt.Println("  export-next-hop <IP>                    Rewrite BGP next hop before announcing")
-		fmt.Println("  import-next-hop <IP>                    Rewrite BGP next hop before importing")
-		fmt.Println("  set-local-pref                          Should an explicit local pref be set?")
 		showBGPRouteHelp(nil)
 		return
 	}
@@ -5240,6 +5242,11 @@ func showBGPRouteHelp(args []string) {
 		fmt.Println("  transit-lock <STR>                      Reject routes not transited by an AS in this list")
 		return
 	}
+	if bgpSubHelpComplete(showBGPRouteHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "local-pref", "local-pref4", "local-pref6", "default-local-pref":
 		fmt.Println("  <0-65535>                               Local preference value")
@@ -5283,6 +5290,11 @@ func showBGPCommunityHelp(args []string) {
 		fmt.Println("  remove-communities <TAG>                List of communities to remove before export")
 		return
 	}
+	if bgpSubHelpComplete(showBGPCommunityHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "add-on-import", "add-on-export", "announce", "remove-communities":
 		fmt.Println("  <AA:NN>                                 Community tag")
@@ -5332,6 +5344,11 @@ func showBGPFilterHelp(args []string) {
 		fmt.Println("  strict-rpki                             Should only RPKI valids be accepted?")
 		return
 	}
+	if bgpSubHelpComplete(showBGPFilterHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
 		"filter-transit-asns", "filter-as-set", "filter-blocklist",
@@ -5368,6 +5385,11 @@ func showBGPLimitHelp(args []string) {
 		fmt.Println("  receive-limit6 <INT>                    Max IPv6 prefixes to accept")
 		return
 	}
+	if bgpSubHelpComplete(showBGPLimitHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "import-limit4", "import-limit6", "receive-limit4", "receive-limit6",
 		"export-limit4", "export-limit6":
@@ -5391,6 +5413,11 @@ func showBGPSecurityHelp(args []string) {
 		fmt.Println("  ttl-security                            RFC 5082 Generalized TTL Security Mechanism")
 		return
 	}
+	if bgpSubHelpComplete(showBGPSecurityHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security":
 		fmt.Println("  <cr>                                    Enable (set to true)")
@@ -5407,6 +5434,11 @@ func showBGPRoleHelp(args []string) {
 		fmt.Println("  route-server                            Set this peer as a route server")
 		return
 	}
+	if bgpSubHelpComplete(showBGPRoleHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "route-reflector", "route-server", "confederation-member", "require-roles":
 		fmt.Println("  <cr>                                    Enable (set to true)")
@@ -5430,6 +5462,11 @@ func showBGPCapabilityHelp(args []string) {
 		fmt.Println("  mp-unicast-46                           Multiprotocol IPv4 and IPv6 unicast")
 		return
 	}
+	if bgpSubHelpComplete(showBGPCapabilityHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "add-path-tx", "add-path-rx", "honor-graceful-shutdown", "mp-unicast-46",
 		"advertise-hostname", "disable-after-error":
@@ -5448,6 +5485,11 @@ func showBGPHookHelp(args []string) {
 		fmt.Println("  session-global \"<STR>\"                Config to add to session before BGP protocols")
 		return
 	}
+	if bgpSubHelpComplete(showBGPHookHelp, args) {
+		fmt.Println("  <cr>                                    Apply configuration")
+		return
+	}
+
 	switch args[0] {
 	case "session-global", "pre-import-filter", "post-import-filter",
 		"pre-import-accept", "pre-export", "pre-export-final":
@@ -6582,4 +6624,47 @@ func showDeletePeerHookHelp(entityType, entityName string) {
 	} else {
 		fmt.Println("  session-global                          Remove session-global hook")
 	}
+}
+
+func bgpOptionArity(listing func([]string), option string) (int, bool) {
+	previous := suppressPager
+	suppressPager = true
+	output := captureOutput(func() { listing(nil) })
+	suppressPager = previous
+
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != option {
+			continue
+		}
+
+		arity := 0
+		for _, field := range fields[1:] {
+			if !strings.HasPrefix(field, "<") || !strings.HasSuffix(field, ">") {
+				break
+			}
+			arity++
+		}
+
+		return arity, true
+	}
+
+	return 0, false
+}
+
+func bgpSubHelpComplete(listing func([]string), args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+
+	arity, found := bgpOptionArity(listing, args[0])
+	if !found {
+		return false
+	}
+
+	if arity == 0 {
+		return true
+	}
+
+	return len(args)-1 >= arity
 }

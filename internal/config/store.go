@@ -23,6 +23,7 @@ type Session struct {
 	active    []string
 	candidate []string
 	open      bool
+	inherited bool
 }
 
 type persistedSession struct {
@@ -81,6 +82,7 @@ func (s *Session) Stage(statement string) {
 		s.candidate = Apply(s.candidate, statement)
 	}
 
+	s.inherited = false
 	s.persist()
 }
 
@@ -98,17 +100,20 @@ func (s *Session) Compare() string {
 
 func (s *Session) Discard() {
 	s.candidate = append([]string{}, s.active...)
+	s.inherited = false
 	s.persist()
 }
 
 func (s *Session) Replace(candidate []string) {
 	s.candidate = append([]string{}, candidate...)
+	s.inherited = false
 	s.persist()
 }
 
 func (s *Session) Committed(active []string) {
 	s.active = append([]string{}, active...)
 	s.candidate = append([]string{}, active...)
+	s.inherited = false
 	s.persist()
 }
 
@@ -132,7 +137,12 @@ func (s *Session) load() {
 
 	if len(stored.Candidate) > 0 {
 		s.candidate = stored.Candidate
+		s.inherited = true
 	}
+}
+
+func (s *Session) Inherited() bool {
+	return s.inherited
 }
 
 func (s *Session) persist() {

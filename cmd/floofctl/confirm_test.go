@@ -96,7 +96,7 @@ func TestRollbackTargetRestoresThePreCommitConfiguration(t *testing.T) {
 		"set bgp router-id 10.0.0.1",
 	}
 
-	pending := orderedStatements(config.Diff(after, before), before)
+	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
 	for _, want := range []string{
@@ -120,7 +120,7 @@ func TestOrderedStatementsPutsGlobalBeforePeer(t *testing.T) {
 		"set bgp peer transit-a remote-as 65000",
 		"set bgp asn 64512",
 	}
-	pending := orderedStatements(config.Diff(nil, target), target)
+	pending, _ := orderedStatements(config.Diff(nil, target), target)
 
 	if pending[0] != "set bgp asn 64512" {
 		t.Fatalf("global BGP must be applied first, got %q", pending[0])
@@ -140,7 +140,7 @@ func TestOrderedStatementsCollapsesWholeObjectDeletions(t *testing.T) {
 		`create user bob password "$6$abc"`,
 	}
 
-	pending := orderedStatements(config.Diff(after, before), before)
+	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
 	if strings.Count(joined, "delete bgp peer transit-a") != 1 {
@@ -163,7 +163,7 @@ func TestOrderedStatementsKeepsFieldDeletionWhenObjectSurvives(t *testing.T) {
 		"set bgp peer transit-a description \"upstream\"",
 	}
 
-	pending := orderedStatements(config.Diff(after, before), before)
+	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
 	if !strings.Contains(joined, "delete bgp peer transit-a description") {

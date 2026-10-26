@@ -167,3 +167,49 @@ func TestCompleterDeleteBGPValueLists(t *testing.T) {
 	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp system mrt "), "delete bgp system mrt collector")
 	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp system kernel accept4 "), "delete bgp system kernel accept4 198.51.100.0/24")
 }
+
+func TestPathvectorFatalIsNotParsedAsASession(t *testing.T) {
+	raw := `time="2026-10-25T04:43:39+07:00" level=fatal msg="validation: for 'ASN' failed on the 'required' tag\nKey: 'Config.RouterID' Error:Field validation for 'RouterID' failed on the 'required' tag"
+`
+
+	message, failed := pathvectorFailure(raw)
+	if !failed {
+		t.Fatal("a pathvector fatal line must be reported as a failure")
+	}
+	if !strings.Contains(message, "ASN") {
+		t.Fatalf("the failure message was lost: %q", message)
+	}
+	if strings.Contains(message, "\\n") {
+		t.Fatalf("the message must be flattened to one line: %q", message)
+	}
+
+	sessions, rpki := parsePathvectorStatus(raw)
+	if len(sessions) != 0 {
+		t.Fatalf("the error line was parsed as %d sessions: %+v", len(sessions), sessions)
+	}
+	if rpki != "" {
+		t.Fatalf("unexpected rpki value: %q", rpki)
+	}
+}
+
+func TestPathvectorSuccessIsNotMistakenForFailure(t *testing.T) {
+	raw := `PEER        AS      NEIGHBOR      STATE        IN   OUT  SINCE                INFO
+rpki        -       -             up   760051  -    2026-10-25 03:00:00  -
+transit-a   65000   192.0.2.1     up   120000  12   2026-10-25 03:10:00  Established
+`
+
+	if _, failed := pathvectorFailure(raw); failed {
+		t.Fatal("healthy pathvector output must not be reported as a failure")
+	}
+
+	sessions, rpki := parsePathvectorStatus(raw)
+	if len(sessions) != 1 {
+		t.Fatalf("expected 1 session, got %d: %+v", len(sessions), sessions)
+	}
+	if sessions[0].peer != "transit-a" || sessions[0].as != "65000" {
+		t.Fatalf("unexpected session: %+v", sessions[0])
+	}
+	if !strings.Contains(rpki, "760051") {
+		t.Fatalf("rpki info was lost: %q", rpki)
+	}
+}

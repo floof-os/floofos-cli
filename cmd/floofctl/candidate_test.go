@@ -10,6 +10,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,7 +33,16 @@ func newTestSession(t *testing.T, active []string) {
 		loginUsername = previousUser
 	})
 
-	configSession = config.NewSession(filepath.Join(t.TempDir(), "candidate.json"))
+	previousHostnameFile := hostnameFile
+	t.Cleanup(func() { hostnameFile = previousHostnameFile })
+
+	scratch := t.TempDir()
+	hostnameFile = filepath.Join(scratch, "hostname")
+	if err := os.WriteFile(hostnameFile, []byte("CORE-ROUTER-JKT\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	configSession = config.NewSession(filepath.Join(scratch, "candidate.json"))
 	configSession.Begin(active)
 	currentMode = ConfigurationMode
 	currentHostname = "CORE-ROUTER-JKT"
@@ -169,5 +179,109 @@ func TestCompareRendersModificationAsTwoLines(t *testing.T) {
 	}
 	if configSession.Count() != 1 {
 		t.Fatalf("a modification must count as one change, got %d", configSession.Count())
+	}
+}
+
+func TestPromptFollowsTheRunningHostname(t *testing.T) {
+	newTestSession(t, nil)
+
+	if got := getPrompt(); got != "irsyad@CORE-ROUTER-JKT[.]# " {
+		t.Fatalf("initial prompt = %q", got)
+	}
+
+	if err := os.WriteFile(hostnameFile, []byte("ROLLED-BACK\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := getPrompt(); got != "irsyad@ROLLED-BACK[.]# " {
+		t.Fatalf("the prompt did not follow the running hostname: %q", got)
+	}
+}
+
+func TestDefaultResetHelpIsReachable(t *testing.T) {
+	previousMode := currentMode
+	t.Cleanup(func() { currentMode = previousMode })
+	currentMode = ConfigurationMode
+
+	cases := map[string][]string{
+		"delete hostname":         {"<cr>", defaultHostname},
+		"delete system":           {"time-zone", "logging"},
+		"delete system time-zone": {"<cr>", defaultTimezone},
+		"delete system logging":   {"<cr>", "enabled"},
+		"show configuration":      {"<cr>", "all"},
+		"show configuration all":  {"<cr>"},
+	}
+
+	for prefix, wants := range cases {
+		suppressPager = true
+		output := captureOutput(func() { showHelp(prefix + " ?") })
+		suppressPager = false
+
+		for _, want := range wants {
+			if !strings.Contains(output, want) {
+				t.Errorf("%q ? does not mention %q:\n%s", prefix, want, output)
+			}
+		}
+	}
+}
+
+func TestDefaultResetStatementsValidate(t *testing.T) {
+	resetHelpCache()
+
+	for _, statement := range []string{"delete hostname", "delete system time-zone", "delete system logging"} {
+		if message, ok := validateStatement(statement); !ok {
+			t.Errorf("validateStatement(%q) rejected it: %s", statement, message)
+		}
+	}
+
+	if _, ok := validateStatement("delete system"); ok {
+		t.Error("'delete system' must be rejected as incomplete")
+	}
+}
+
+func TestTimestampsFollowTheRunningTimezone(t *testing.T) {
+	previousFile := timezoneFile
+	previousName := cachedZoneName
+	previousZone := cachedZone
+	t.Cleanup(func() {
+		timezoneFile = previousFile
+		cachedZoneName = previousName
+		cachedZone = previousZone
+	})
+
+	scratch := t.TempDir()
+	timezoneFile = filepath.Join(scratch, "timezone")
+
+	if err := os.WriteFile(timezoneFile, []byte("Asia/Jakarta\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if name := systemZone().String(); name != "Asia/Jakarta" {
+		t.Fatalf("systemZone() = %q, want Asia/Jakarta", name)
+	}
+
+	jakarta := systemNow()
+
+	if err := os.WriteFile(timezoneFile, []byte("Etc/UTC\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if name := systemZone().String(); name != "Etc/UTC" {
+		t.Fatalf("systemZone() = %q after the zone changed, want Etc/UTC", name)
+	}
+
+	utc := systemNow()
+
+	if jakarta.Format("-0700") == utc.Format("-0700") {
+		t.Fatal("the timestamp offset did not follow the timezone change")
+	}
+}
+
+func TestSystemZoneFallsBackWhenTheFileIsMissing(t *testing.T) {
+	previousFile := timezoneFile
+	t.Cleanup(func() { timezoneFile = previousFile })
+
+	timezoneFile = filepath.Join(t.TempDir(), "absent")
+
+	if systemZone() == nil {
+		t.Fatal("systemZone() must never return nil")
 	}
 }

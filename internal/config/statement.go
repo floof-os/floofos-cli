@@ -23,30 +23,52 @@ type rule struct {
 }
 
 func Tokenize(statement string) []string {
-	var tokens []string
-	var current strings.Builder
+	tokens := make([]string, 0, 8)
 	quoted := false
+	start := -1
 
-	for _, char := range statement {
-		switch {
-		case char == '"':
+	for position := 0; position < len(statement); position++ {
+		char := statement[position]
+
+		if char == '"' {
 			quoted = !quoted
-			current.WriteRune(char)
-		case (char == ' ' || char == '\t') && !quoted:
-			if current.Len() > 0 {
-				tokens = append(tokens, current.String())
-				current.Reset()
+			if start < 0 {
+				start = position
 			}
-		default:
-			current.WriteRune(char)
+			continue
+		}
+
+		if (char == ' ' || char == '\t') && !quoted {
+			if start >= 0 {
+				tokens = append(tokens, statement[start:position])
+				start = -1
+			}
+			continue
+		}
+
+		if start < 0 {
+			start = position
 		}
 	}
 
-	if current.Len() > 0 {
-		tokens = append(tokens, current.String())
+	if start >= 0 {
+		tokens = append(tokens, statement[start:])
 	}
 
 	return tokens
+}
+
+func joinedLength(tokens []string) int {
+	if len(tokens) == 0 {
+		return 0
+	}
+
+	total := len(tokens) - 1
+	for _, token := range tokens {
+		total += len(token)
+	}
+
+	return total
 }
 
 func Normalize(statement string) string {
@@ -54,7 +76,10 @@ func Normalize(statement string) string {
 }
 
 func Key(statement string) string {
-	tokens := Tokenize(statement)
+	return keyFromTokens(Tokenize(statement))
+}
+
+func keyFromTokens(tokens []string) string {
 	if len(tokens) == 0 {
 		return ""
 	}
@@ -68,11 +93,16 @@ func Key(statement string) string {
 }
 
 func matchRule(tokens []string) (rule, bool) {
-	for _, candidate := range schemaRules {
+	if len(tokens) < 2 {
+		return rule{}, false
+	}
+
+	for _, candidate := range schemaIndex[tokens[1]] {
 		if candidate.matches(tokens) {
 			return candidate, true
 		}
 	}
+
 	return rule{}, false
 }
 

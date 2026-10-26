@@ -157,3 +157,38 @@ func TestIncompleteDeleteNeverReachesTheCandidate(t *testing.T) {
 		}
 	}
 }
+
+func TestShellAccessIsRestrictedToRoot(t *testing.T) {
+	previous := loginUsername
+	t.Cleanup(func() { loginUsername = previous })
+
+	for _, user := range []string{"floofos", "operator", "admin", "irsyad", ""} {
+		loginUsername = user
+		if user == "" {
+			t.Setenv("FLOOFCTL_REAL_USER", "floofos")
+		}
+		if shellAccessAllowed() {
+			t.Errorf("user %q must not be allowed into the shell", user)
+		}
+	}
+
+	loginUsername = "root"
+	if !shellAccessAllowed() {
+		t.Error("root must be allowed into the shell")
+	}
+}
+
+func TestDeniedShellAccessPrintsRefusalAndStaysInCLI(t *testing.T) {
+	previous := loginUsername
+	t.Cleanup(func() { loginUsername = previous })
+	loginUsername = "floofos"
+
+	output := captureOutput(executeStartShell)
+
+	if !strings.Contains(output, "restricted to the root user") {
+		t.Fatalf("expected a refusal, got %q", output)
+	}
+	if strings.Contains(output, "Entering UNIX shell") {
+		t.Fatalf("a non-root user reached the shell: %q", output)
+	}
+}

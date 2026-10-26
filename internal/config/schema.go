@@ -14,7 +14,21 @@ import (
 	"strings"
 )
 
-var schemaRules = buildSchema()
+var schemaIndex = buildSchemaIndex()
+
+func buildSchemaIndex() map[string][]rule {
+	index := make(map[string][]rule)
+
+	for _, entry := range buildSchema() {
+		key := ""
+		if len(entry.pattern) > 1 {
+			key = entry.pattern[1]
+		}
+		index[key] = append(index[key], entry)
+	}
+
+	return index
+}
 
 func buildSchema() []rule {
 	var rules []rule
