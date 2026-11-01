@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	VPPcfgVenvPath = "/root/vppcfg/.venv/bin/vppcfg"
+	VPPcfgVenvPath = "/etc/vppcfg/.venv/bin/vppcfg"
 	DataplaneYAML  = "/etc/vpp/dataplane.yaml"
 	VPPcfgOutput   = "/etc/vpp/config/vppcfg.vpp"
 
