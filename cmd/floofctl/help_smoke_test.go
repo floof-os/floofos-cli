@@ -199,7 +199,7 @@ func TestStagingNeverPanicsOnMalformedStatements(t *testing.T) {
 
 func TestRootHelpListsEveryFloofOSNounFromTheTree(t *testing.T) {
 	nouns := []string{
-		"all", "backups", "bgp", "configuration", "hostname", "resource",
+		"all", "backups", "bgp", "hostname", "resource", "running-config",
 		"security", "service", "system", "traffic", "user", "users", "wireguard",
 	}
 
@@ -276,8 +276,11 @@ func TestOperationalModeStillCompletesItsOwnCommands(t *testing.T) {
 	if strings.Contains(output, "configuration mode only") {
 		t.Fatalf("show help was wrongly blocked:\n%s", output)
 	}
-	if !strings.Contains(output, "configuration") {
+	if !strings.Contains(output, "running-config") {
 		t.Fatalf("show help looks empty:\n%s", output)
+	}
+	if strings.Contains(output, "  configuration ") {
+		t.Fatalf("show help still offers the old name:\n%s", output)
 	}
 }
 

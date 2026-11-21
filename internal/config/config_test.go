@@ -10,6 +10,7 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -175,5 +176,24 @@ func TestDiffOutputIsStableAndGroupedByPrefix(t *testing.T) {
 	want := "+  set bgp asn 64512\n+  set bgp router-id 10.0.0.1\n+  set service ssh port 2222\n"
 	if rendered != want {
 		t.Fatalf("unexpected order:\n%s", rendered)
+	}
+}
+
+func TestRouteDeleteRemovesMatchingRoutes(t *testing.T) {
+	session := NewSession(filepath.Join(t.TempDir(), "candidate.json"))
+	session.Begin([]string{
+		"ip route add 10.0.0.0/8 via 192.0.2.1",
+		"ip route add 10.0.0.0/8 via 192.0.2.2",
+		"ip route add 0.0.0.0/0 via 192.0.2.1",
+	})
+
+	session.Stage("ip route del 10.0.0.0/8 via 192.0.2.2")
+	if got := len(session.Candidate()); got != 2 {
+		t.Fatalf("one next hop should have been removed, candidate = %v", session.Candidate())
+	}
+
+	session.Stage("ip route del 10.0.0.0/8")
+	if got := session.Candidate(); len(got) != 1 || got[0] != "ip route add 0.0.0.0/0 via 192.0.2.1" {
+		t.Fatalf("every next hop of the prefix should have been removed, candidate = %v", got)
 	}
 }

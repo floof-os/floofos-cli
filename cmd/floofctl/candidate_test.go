@@ -208,8 +208,8 @@ func TestDefaultResetHelpIsReachable(t *testing.T) {
 		"delete system":           {"time-zone", "logging"},
 		"delete system time-zone": {"<cr>", defaultTimezone},
 		"delete system logging":   {"<cr>", "enabled"},
-		"show configuration":      {"<cr>", "all"},
-		"show configuration all":  {"<cr>"},
+		"show running-config":     {"<cr>", "all"},
+		"show running-config all": {"<cr>"},
 	}
 
 	for prefix, wants := range cases {

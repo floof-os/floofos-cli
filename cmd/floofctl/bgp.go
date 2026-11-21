@@ -976,57 +976,61 @@ func generatePathvectorYAML() (string, error) {
 	}
 
 	if g.Kernel != nil {
-		sb.WriteString("\nkernel:\n")
+		var kernel strings.Builder
 		if g.Kernel.Learn != nil {
-			sb.WriteString(fmt.Sprintf("  learn: %v\n", *g.Kernel.Learn))
+			kernel.WriteString(fmt.Sprintf("  learn: %v\n", *g.Kernel.Learn))
 		}
 		if g.Kernel.Export != nil {
-			sb.WriteString(fmt.Sprintf("  export: %v\n", *g.Kernel.Export))
+			kernel.WriteString(fmt.Sprintf("  export: %v\n", *g.Kernel.Export))
 		}
 		if g.Kernel.Table > 0 {
-			sb.WriteString(fmt.Sprintf("  table: %d\n", g.Kernel.Table))
+			kernel.WriteString(fmt.Sprintf("  table: %d\n", g.Kernel.Table))
 		}
 		if g.Kernel.ScanTime > 0 {
-			sb.WriteString(fmt.Sprintf("  scan-time: %d\n", g.Kernel.ScanTime))
+			kernel.WriteString(fmt.Sprintf("  scan-time: %d\n", g.Kernel.ScanTime))
 		}
 		if g.Kernel.RejectConnected != nil {
-			sb.WriteString(fmt.Sprintf("  reject-connected: %v\n", *g.Kernel.RejectConnected))
+			kernel.WriteString(fmt.Sprintf("  reject-connected: %v\n", *g.Kernel.RejectConnected))
 		}
 		if len(g.Kernel.Accept4) > 0 {
-			sb.WriteString("  accept4:\n")
+			kernel.WriteString("  accept4:\n")
 			for _, a := range g.Kernel.Accept4 {
-				sb.WriteString(fmt.Sprintf("    - %s\n", a))
+				kernel.WriteString(fmt.Sprintf("    - %s\n", a))
 			}
 		}
 		if len(g.Kernel.Accept6) > 0 {
-			sb.WriteString("  accept6:\n")
+			kernel.WriteString("  accept6:\n")
 			for _, a := range g.Kernel.Accept6 {
-				sb.WriteString(fmt.Sprintf("    - %s\n", a))
+				kernel.WriteString(fmt.Sprintf("    - %s\n", a))
 			}
 		}
 		if len(g.Kernel.Reject4) > 0 {
-			sb.WriteString("  reject4:\n")
+			kernel.WriteString("  reject4:\n")
 			for _, r := range g.Kernel.Reject4 {
-				sb.WriteString(fmt.Sprintf("    - %s\n", r))
+				kernel.WriteString(fmt.Sprintf("    - %s\n", r))
 			}
 		}
 		if len(g.Kernel.Reject6) > 0 {
-			sb.WriteString("  reject6:\n")
+			kernel.WriteString("  reject6:\n")
 			for _, r := range g.Kernel.Reject6 {
-				sb.WriteString(fmt.Sprintf("    - %s\n", r))
+				kernel.WriteString(fmt.Sprintf("    - %s\n", r))
 			}
 		}
 		if len(g.Kernel.Statics) > 0 {
-			sb.WriteString("  statics:\n")
+			kernel.WriteString("  statics:\n")
 			for _, net := range sortedStringKeys(g.Kernel.Statics) {
-				sb.WriteString(fmt.Sprintf("    %q: %q\n", net, g.Kernel.Statics[net]))
+				kernel.WriteString(fmt.Sprintf("    %q: %q\n", net, g.Kernel.Statics[net]))
 			}
 		}
 		if len(g.Kernel.SRDCommunities) > 0 {
-			sb.WriteString("  srd-communities:\n")
+			kernel.WriteString("  srd-communities:\n")
 			for _, c := range g.Kernel.SRDCommunities {
-				sb.WriteString(fmt.Sprintf("    - %s\n", c))
+				kernel.WriteString(fmt.Sprintf("    - %s\n", c))
 			}
+		}
+		if kernel.Len() > 0 {
+			sb.WriteString("\nkernel:\n")
+			sb.WriteString(kernel.String())
 		}
 	}
 
@@ -1095,9 +1099,7 @@ func generatePathvectorYAML() (string, error) {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			peer := bgpConfig.Templates[name]
-			sb.WriteString(fmt.Sprintf("  %s:\n", name))
-			writePeerYAML(&sb, peer, "    ")
+			writeNamedPeerYAML(&sb, name, bgpConfig.Templates[name])
 		}
 	}
 
@@ -1109,13 +1111,24 @@ func generatePathvectorYAML() (string, error) {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			peer := bgpConfig.Peers[name]
-			sb.WriteString(fmt.Sprintf("  %s:\n", name))
-			writePeerYAML(&sb, peer, "    ")
+			writeNamedPeerYAML(&sb, name, bgpConfig.Peers[name])
 		}
 	}
 
 	return sb.String(), nil
+}
+
+func writeNamedPeerYAML(sb *strings.Builder, name string, peer *BGPPeer) {
+	var body strings.Builder
+	writePeerYAML(&body, peer, "    ")
+
+	if body.Len() == 0 {
+		sb.WriteString(fmt.Sprintf("  %s: {}\n", name))
+		return
+	}
+
+	sb.WriteString(fmt.Sprintf("  %s:\n", name))
+	sb.WriteString(body.String())
 }
 
 func writePeerYAML(sb *strings.Builder, p *BGPPeer, indent string) {

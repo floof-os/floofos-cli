@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -556,6 +557,14 @@ func handleSetBGPKernel(args []string) bool {
 	case "statics":
 		if len(args) < 3 {
 			fmt.Println("Usage: set bgp system kernel statics <network> <gateway>")
+			return true
+		}
+		if _, _, err := net.ParseCIDR(args[1]); err != nil {
+			fmt.Printf("Error: Invalid prefix '%s', expected <address>/<length>\n", args[1])
+			return true
+		}
+		if net.ParseIP(strings.SplitN(args[2], "%", 2)[0]) == nil {
+			fmt.Printf("Error: Invalid gateway '%s'\n", args[2])
 			return true
 		}
 		if k.Statics == nil {
@@ -5658,12 +5667,11 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                                   ASN to remove")
 				}
 			case "as-prefs":
+				fmt.Println("  <ASN>                                   ASN to remove")
 				if policy != nil && len(policy.ASPrefs) > 0 {
 					for asn, pref := range policy.ASPrefs {
-						fmt.Printf("  %d (pref: %d)\n", asn, pref)
+						fmt.Printf("      %d %d\n", asn, pref)
 					}
-				} else {
-					fmt.Println("  <ASN>                                   ASN to remove")
 				}
 			case "prefix-communities":
 				if policy != nil && len(policy.PrefixCommunities) > 0 {
@@ -5674,12 +5682,11 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                                  Prefix to remove")
 				}
 			case "community-prefs":
+				fmt.Println("  <TAG>                                   Community to remove")
 				if policy != nil && len(policy.CommunityPrefs) > 0 {
 					for k, v := range policy.CommunityPrefs {
-						fmt.Printf("  %s (pref: %d)\n", k, v)
+						fmt.Printf("      %s %d\n", k, v)
 					}
-				} else {
-					fmt.Println("  <TAG>                                   Community to remove")
 				}
 			case "community":
 				if len(args) == 3 {
@@ -5903,12 +5910,11 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <ASN>                                   ASN to remove")
 				}
 			case "as-prefs":
+				fmt.Println("  <ASN>                                   ASN to remove")
 				if peer != nil && len(peer.ASPrefs) > 0 {
 					for asn, pref := range peer.ASPrefs {
-						fmt.Printf("  %d (pref: %d)\n", asn, pref)
+						fmt.Printf("      %d %d\n", asn, pref)
 					}
-				} else {
-					fmt.Println("  <ASN>                                   ASN to remove")
 				}
 			case "prefix-communities":
 				if peer != nil && len(peer.PrefixCommunities) > 0 {
@@ -5919,12 +5925,11 @@ func showDeleteBGPHelp(args []string) {
 					fmt.Println("  <CIDR>                                  Prefix to remove")
 				}
 			case "community-prefs":
+				fmt.Println("  <TAG>                                   Community to remove")
 				if peer != nil && len(peer.CommunityPrefs) > 0 {
 					for k, v := range peer.CommunityPrefs {
-						fmt.Printf("  %s (pref: %d)\n", k, v)
+						fmt.Printf("      %s %d\n", k, v)
 					}
-				} else {
-					fmt.Println("  <TAG>                                   Community to remove")
 				}
 			case "community":
 				if len(args) == 3 {
@@ -5995,56 +6000,9 @@ func showDeleteBGPHelp(args []string) {
 		if len(args) >= 2 {
 			switch args[1] {
 			case "kernel":
-				fmt.Println("  learn, export, table, scan-time, reject-connected,")
-				fmt.Println("  accept4, accept6, reject4, reject6, statics, srd-communities")
-				if bgpConfig != nil && bgpConfig.Global.Kernel != nil {
-					k := bgpConfig.Global.Kernel
-					if len(k.Statics) > 0 {
-						fmt.Println("  Current statics:")
-						for net, gw := range k.Statics {
-							fmt.Printf("    %s via %s\n", net, gw)
-						}
-					}
-					if len(k.Accept4) > 0 {
-						fmt.Println("  Current accept4:")
-						for _, v := range k.Accept4 {
-							fmt.Printf("    %s\n", v)
-						}
-					}
-					if len(k.Accept6) > 0 {
-						fmt.Println("  Current accept6:")
-						for _, v := range k.Accept6 {
-							fmt.Printf("    %s\n", v)
-						}
-					}
-					if len(k.Reject4) > 0 {
-						fmt.Println("  Current reject4:")
-						for _, v := range k.Reject4 {
-							fmt.Printf("    %s\n", v)
-						}
-					}
-					if len(k.Reject6) > 0 {
-						fmt.Println("  Current reject6:")
-						for _, v := range k.Reject6 {
-							fmt.Printf("    %s\n", v)
-						}
-					}
-					if len(k.SRDCommunities) > 0 {
-						fmt.Println("  Current srd-communities:")
-						for _, v := range k.SRDCommunities {
-							fmt.Printf("    %s\n", v)
-						}
-					}
-				}
+				showDeleteBGPKernelHelp(args[2:])
 			case "optimizer":
-				fmt.Println("  targets, latency-threshold, packet-loss-threshold, modifier,")
-				fmt.Println("  probe-count, probe-timeout, probe-interval, cache-size, probe-udp, exit-on-cache-full")
-				if bgpConfig != nil && bgpConfig.Global.Optimizer != nil && len(bgpConfig.Global.Optimizer.Targets) > 0 {
-					fmt.Println("  Current targets:")
-					for _, v := range bgpConfig.Global.Optimizer.Targets {
-						fmt.Printf("    %s\n", v)
-					}
-				}
+				showDeleteBGPOptimizerHelp(args[2:])
 			case "mrt":
 				if bgpConfig != nil && bgpConfig.Global.MRT != nil && len(bgpConfig.Global.MRT) > 0 {
 					fmt.Println("  Configured MRT names:")
@@ -6245,12 +6203,11 @@ func showDeleteGroupSubOptionValues(subOption string, entity *BGPPeer) {
 			fmt.Println("  <CIDR>                                  Prefix to remove")
 		}
 	case "community-prefs":
+		fmt.Println("  <TAG>                                   Community to remove")
 		if len(entity.CommunityPrefs) > 0 {
 			for k, v := range entity.CommunityPrefs {
-				fmt.Printf("  %s (pref: %d)\n", k, v)
+				fmt.Printf("      %s %d\n", k, v)
 			}
-		} else {
-			fmt.Println("  <TAG>                                   Community to remove")
 		}
 	case "dont-announce":
 		if len(entity.DontAnnounce) > 0 {
@@ -6301,12 +6258,11 @@ func showDeleteGroupSubOptionValues(subOption string, entity *BGPPeer) {
 			fmt.Println("  <ASN>                                   ASN to remove")
 		}
 	case "as-prefs":
+		fmt.Println("  <ASN>                                   ASN to remove")
 		if len(entity.ASPrefs) > 0 {
 			for asn, pref := range entity.ASPrefs {
-				fmt.Printf("  %d (pref: %d)\n", asn, pref)
+				fmt.Printf("      %d %d\n", asn, pref)
 			}
-		} else {
-			fmt.Println("  <ASN>                                   ASN to remove")
 		}
 	case "prepend-path":
 		if len(entity.PrependPath) > 0 {
@@ -6326,6 +6282,90 @@ func showDeleteGroupSubOptionValues(subOption string, entity *BGPPeer) {
 		}
 	default:
 		fmt.Println("  <cr>")
+	}
+}
+
+func showDeleteValuesHelp(placeholder, description string, values []string) {
+	fmt.Println("  <cr>                                    Remove every entry")
+	fmt.Printf("  %-40s%s\n", placeholder, description)
+	for _, value := range values {
+		fmt.Printf("      %s\n", value)
+	}
+}
+
+func showDeleteBGPKernelHelp(args []string) {
+	if len(args) == 0 {
+		fmt.Println("  accept4                                 Remove IPv4 kernel import protocol")
+		fmt.Println("  accept6                                 Remove IPv6 kernel import protocol")
+		fmt.Println("  export                                  Remove export setting")
+		fmt.Println("  learn                                   Remove learn setting")
+		fmt.Println("  reject-connected                        Remove reject-connected setting")
+		fmt.Println("  reject4                                 Remove IPv4 kernel reject protocol")
+		fmt.Println("  reject6                                 Remove IPv6 kernel reject protocol")
+		fmt.Println("  scan-time                               Remove kernel scan time")
+		fmt.Println("  srd-communities                         Remove SRD community")
+		fmt.Println("  statics                                 Remove static route")
+		fmt.Println("  table                                   Remove kernel table")
+		return
+	}
+
+	kernel := &BGPKernel{}
+	if bgpConfig != nil && bgpConfig.Global.Kernel != nil {
+		kernel = bgpConfig.Global.Kernel
+	}
+
+	switch args[0] {
+	case "statics":
+		var routes []string
+		for prefix, gateway := range kernel.Statics {
+			routes = append(routes, prefix+" "+gateway)
+		}
+		sort.Strings(routes)
+		showDeleteValuesHelp("<A.B.C.D/M>", "Static route to remove", routes)
+	case "accept4":
+		showDeleteValuesHelp("<PROTO>", "Protocol to remove", kernel.Accept4)
+	case "accept6":
+		showDeleteValuesHelp("<PROTO>", "Protocol to remove", kernel.Accept6)
+	case "reject4":
+		showDeleteValuesHelp("<PROTO>", "Protocol to remove", kernel.Reject4)
+	case "reject6":
+		showDeleteValuesHelp("<PROTO>", "Protocol to remove", kernel.Reject6)
+	case "srd-communities":
+		showDeleteValuesHelp("<TAG>", "Community to remove", kernel.SRDCommunities)
+	case "export", "learn", "reject-connected", "scan-time", "table":
+		fmt.Println("  <cr>")
+	default:
+		fmt.Printf("unknown input `%s?'\n", args[0])
+	}
+}
+
+func showDeleteBGPOptimizerHelp(args []string) {
+	if len(args) == 0 {
+		fmt.Println("  cache-size                              Remove cache size")
+		fmt.Println("  exit-on-cache-full                      Remove exit-on-cache-full setting")
+		fmt.Println("  latency-threshold                       Remove latency threshold")
+		fmt.Println("  modifier                                Remove local preference modifier")
+		fmt.Println("  packet-loss-threshold                   Remove packet loss threshold")
+		fmt.Println("  probe-count                             Remove probe count")
+		fmt.Println("  probe-interval                          Remove probe interval")
+		fmt.Println("  probe-timeout                           Remove probe timeout")
+		fmt.Println("  probe-udp                               Remove probe-udp setting")
+		fmt.Println("  targets                                 Remove probe target")
+		return
+	}
+
+	switch args[0] {
+	case "targets":
+		var targets []string
+		if bgpConfig != nil && bgpConfig.Global.Optimizer != nil {
+			targets = bgpConfig.Global.Optimizer.Targets
+		}
+		showDeleteValuesHelp("<IP>", "Target to remove", targets)
+	case "cache-size", "exit-on-cache-full", "latency-threshold", "modifier", "packet-loss-threshold",
+		"probe-count", "probe-interval", "probe-timeout", "probe-udp":
+		fmt.Println("  <cr>")
+	default:
+		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 

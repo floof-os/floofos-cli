@@ -47,6 +47,23 @@ func (r *Readline) SetHelpHandler(handler HelpHandler) {
 	r.onHelp = handler
 }
 
+func completionExtendsLine(completion, line string) bool {
+	typed := strings.Fields(strings.ToLower(line))
+	offered := strings.Fields(strings.ToLower(completion))
+
+	if len(typed) > len(offered) {
+		return false
+	}
+
+	for index, word := range typed {
+		if !strings.HasPrefix(offered[index], word) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (r *Readline) SetCompleteHandler(handler CompleteHandler) {
 	r.onComplete = handler
 }
@@ -153,7 +170,7 @@ func (r *Readline) Readline() (string, error) {
 					completion := strings.TrimSpace(completions[0])
 					sep := completionSeparator(completion)
 
-					if strings.HasPrefix(strings.ToLower(completion), strings.ToLower(strings.TrimSpace(currentLine))) {
+					if completionExtendsLine(completion, currentLine) {
 						newLine := completion
 						if !strings.HasSuffix(newLine, " ") {
 							newLine += sep
@@ -202,7 +219,7 @@ func (r *Readline) Readline() (string, error) {
 
 					commonPrefix := findCommonPrefix(completions)
 					if commonPrefix != "" && len(commonPrefix) > len(strings.TrimSpace(currentLine)) {
-						if strings.HasPrefix(strings.ToLower(commonPrefix), strings.ToLower(strings.TrimSpace(currentLine))) {
+						if completionExtendsLine(commonPrefix, currentLine) {
 							line = []byte(commonPrefix)
 							pos = len(line)
 							r.redrawLine(line, pos)

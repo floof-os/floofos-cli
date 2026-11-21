@@ -91,7 +91,7 @@ func getVPPInterfaces() []string {
 	var interfaces []string
 	lines := strings.Split(string(output), "\n")
 
-	ifacePattern := regexp.MustCompile(`^(\d*\.?\d*GE\d+/\d+/\d+|GE\d+/\d+/\d+)`)
+	ifacePattern := regexp.MustCompile(`^(ge|mge|xe|et)-\d+-\d+`)
 
 	for _, line := range lines {
 		fields := strings.Fields(line)
@@ -105,57 +105,27 @@ func getVPPInterfaces() []string {
 }
 
 func vppNameToLinuxName(vppName string) string {
-	pattern := regexp.MustCompile(`^(\d*\.?\d*)(GE)(\d+)/(\d+)/(\d+)$`)
-	matches := pattern.FindStringSubmatch(vppName)
-	if matches == nil {
-		return strings.ToLower(strings.ReplaceAll(vppName, "/", "-"))
-	}
-
-	speedPrefix := matches[1]
-	cardID := matches[3]
-	numa := matches[4]
-	port := matches[5]
-
-	var linuxName string
-	if speedPrefix == "" {
-		linuxName = fmt.Sprintf("ge-%s-%s-%s", cardID, numa, port)
-	} else {
-		linuxName = fmt.Sprintf("%sge-%s-%s-%s", strings.ToLower(speedPrefix), cardID, numa, port)
-	}
-
-	return linuxName
+	return strings.ToLower(strings.ReplaceAll(vppName, "/", "-"))
 }
 
 func speedToString(speed int) string {
-	switch {
-	case speed >= 400000:
-		return "400G"
-	case speed >= 200000:
-		return "200G"
-	case speed >= 100000:
-		return "100G"
-	case speed >= 50000:
-		return "50G"
-	case speed >= 40000:
-		return "40G"
-	case speed >= 25000:
-		return "25G"
-	case speed >= 10000:
-		return "10G"
-	case speed >= 2500:
-		return "2.5G"
-	default:
+	if speed < 1000 {
 		return "1G"
 	}
+	return fmt.Sprintf("%gG", float64(speed)/1000)
 }
 
 func extractSpeedFromName(vppName string) string {
-	pattern := regexp.MustCompile(`^(\d*\.?\d*)(GE)`)
-	matches := pattern.FindStringSubmatch(vppName)
-	if matches == nil || matches[1] == "" {
+	switch strings.SplitN(vppName, "-", 2)[0] {
+	case "et":
+		return "25G+"
+	case "xe":
+		return "10G"
+	case "mge":
+		return "2.5G+"
+	default:
 		return "1G"
 	}
-	return matches[1] + "G"
 }
 
 func printInterfaceTableHeader(vppWidth, linuxWidth int) {

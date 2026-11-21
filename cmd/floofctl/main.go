@@ -88,18 +88,6 @@ const (
 
 var pendingTailCommands = make(map[string]bool)
 
-var commandAliases = map[string]string{
-	"conf":     "configure",
-	"config":   "configure",
-	"int":      "interface",
-	"adj":      "adjacency",
-	"sr":       "segment-routing",
-	"route":    "route",
-	"backup":   "backups",
-	"protocol": "protocols",
-	"hardware": "hardware-interfaces",
-}
-
 var completionTree = map[string][]string{
 	"_root_op": {
 		"clear",
@@ -109,6 +97,8 @@ var completionTree = map[string][]string{
 		"traceroute",
 		"system",
 		"start",
+		"exit",
+		"quit",
 	},
 	"start": {
 		"shell",
@@ -127,6 +117,7 @@ var completionTree = map[string][]string{
 		"show",
 		"sr",
 		"system",
+		"trace",
 		"traceroute",
 		"exit", "end", "quit",
 		"clear",
@@ -149,16 +140,16 @@ var completionTree = map[string][]string{
 		"comment",
 		"confirmed",
 	},
-	"show configuration": {
+	"show running-config": {
 		"all",
 	},
 	"show": {
 		"backups",
 		"bgp",
 		"compare",
-		"configuration",
 		"protocol",
 		"resource",
+		"running-config",
 		"service",
 		"system",
 		"traffic",
@@ -1451,6 +1442,11 @@ func main() {
 			line.AppendHistory(input)
 		}
 
+		input, resolved := resolveCommand(input)
+		if !resolved {
+			continue
+		}
+
 		auditLogCmd(redactPassword(input))
 
 		needRestart := processCommand(input, line)
@@ -1475,7 +1471,8 @@ func runWithInstantHelp() {
 	defer rl.Close()
 
 	rl.SetHelpHandler(func(line string) {
-		showHelp(line + " ?")
+		expanded, _ := expandCommand(line)
+		showHelp(expanded + " ?")
 	})
 
 	rl.SetCompleteHandler(func(line string) []string {
@@ -1501,6 +1498,11 @@ func runWithInstantHelp() {
 		}
 
 		if strings.HasSuffix(input, " ?") || input == "?" {
+			continue
+		}
+
+		input, resolved := resolveCommand(input)
+		if !resolved {
 			continue
 		}
 
@@ -1823,6 +1825,11 @@ func completer(line string) []string {
 	words := strings.Fields(line)
 	if line == "" || strings.HasSuffix(line, " ") {
 		words = append(words, "")
+	}
+
+	if len(words) > 1 {
+		expanded, _ := expandTokens(words[:len(words)-1])
+		words = append(expanded, words[len(words)-1])
 	}
 
 	if len(words) > 1 && !commandAllowedInCurrentMode(words[0]) {
@@ -3071,7 +3078,7 @@ func stageConfigStatement(line string) bool {
 		return false
 	}
 
-	if !config.IsConfigStatement(line) {
+	if !config.IsConfigStatement(line) && !stagesAsStaticRoute(line) {
 		return false
 	}
 
@@ -3145,6 +3152,7 @@ type helpLevel struct {
 	expectsValue bool
 	freeform     bool
 	acceptsEnter bool
+	text         string
 }
 
 var helpLevelCache = map[string]helpLevel{}
@@ -3166,7 +3174,7 @@ func inspectHelp(prefix string) helpLevel {
 	suppressPager = previousPager
 	currentMode = previousMode
 
-	level := helpLevel{keywords: map[string]bool{}}
+	level := helpLevel{keywords: map[string]bool{}, text: output}
 
 	for _, line := range strings.Split(output, "\n") {
 		if strings.Contains(line, "Usage:") || strings.Contains(line, "Example") {
@@ -3187,7 +3195,7 @@ func inspectHelp(prefix string) helpLevel {
 		switch {
 		case token == "<cr>":
 			level.acceptsEnter = true
-		case strings.HasPrefix(token, "<"):
+		case strings.HasPrefix(strings.TrimLeft(token, `"`), "<"), len(fields) == 1:
 			level.expectsValue = true
 		default:
 			level.keywords[token] = true
@@ -3199,7 +3207,7 @@ func inspectHelp(prefix string) helpLevel {
 }
 
 func validateStatement(statement string) (string, bool) {
-	tokens := strings.Fields(statement)
+	tokens := config.Tokenize(statement)
 	if len(tokens) < 2 || !isFloofOSHelpTopic(tokens) {
 		return "", true
 	}
@@ -3229,20 +3237,6 @@ func validateStatement(statement string) (string, bool) {
 	return "", true
 }
 
-func sameHelpLevel(first, second helpLevel) bool {
-	if first.expectsValue != second.expectsValue || len(first.keywords) != len(second.keywords) {
-		return false
-	}
-
-	for keyword := range first.keywords {
-		if !second.keywords[keyword] {
-			return false
-		}
-	}
-
-	return true
-}
-
 func statementIsIncomplete(tokens []string) bool {
 	level := inspectHelp(strings.Join(tokens, " "))
 
@@ -3250,15 +3244,11 @@ func statementIsIncomplete(tokens []string) bool {
 		return false
 	}
 
-	if len(level.keywords) > 0 {
-		return true
-	}
-
-	if !level.expectsValue || len(tokens) < 2 {
+	if len(tokens) >= 2 && level.text == inspectHelp(strings.Join(tokens[:len(tokens)-1], " ")).text {
 		return false
 	}
 
-	return !sameHelpLevel(level, inspectHelp(strings.Join(tokens[:len(tokens)-1], " ")))
+	return len(level.keywords) > 0 || level.expectsValue
 }
 
 func validateCandidate(statements []string) bool {
@@ -3267,6 +3257,14 @@ func validateCandidate(statements []string) bool {
 	for _, statement := range statements {
 		if message, ok := validateStatement(statement); !ok {
 			fmt.Printf("error: %s\n", statement)
+			fmt.Printf("  %s\n", message)
+			failed++
+		}
+	}
+
+	if pendingStaticRouteChange(statements) {
+		if message, ok := validateStaticRoutes(configSession.Candidate()); !ok {
+			fmt.Println("error: static routes rejected by BIRD")
 			fmt.Printf("  %s\n", message)
 			failed++
 		}
@@ -3362,6 +3360,10 @@ func vppDeleteForm(statement string) (string, bool) {
 		return fmt.Sprintf("set urpf %s %s off %s", tokens[2], tokens[3], tokens[5]), true
 	}
 
+	if matchesStatementPattern(tokens, "ip route add") && len(tokens) >= 6 {
+		return "ip route del " + strings.Join(tokens[3:], " "), true
+	}
+
 	return "", false
 }
 
@@ -3446,6 +3448,34 @@ func orderedStatements(changes []config.Change, target []string) ([]string, []st
 
 func pendingStatements() ([]string, []string) {
 	return orderedStatements(configSession.Changes(), configSession.Candidate())
+}
+
+var vppcfgConfigFile = "/etc/vpp/config/vppcfg.vpp"
+
+func warnAbsentInterfaceConfig() {
+	data, err := os.ReadFile(vppcfgConfigFile)
+	if err != nil {
+		return
+	}
+
+	const marker = "comment { floofos-absent: "
+
+	var dropped []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, marker) {
+			dropped = append(dropped, strings.TrimSuffix(strings.TrimPrefix(line, marker), " }"))
+		}
+	}
+
+	if len(dropped) == 0 {
+		return
+	}
+
+	fmt.Printf("Warning: this commit drops %d saved lines for interfaces that are not present:\n", len(dropped))
+	for _, line := range dropped {
+		fmt.Printf("  %s\n", line)
+	}
+	fmt.Println("Use 'rollback' to get them back")
 }
 
 func reportUnsupportedRemovals(unsupported []string) {
@@ -4208,9 +4238,9 @@ func showHelp(line string) {
 			output.WriteString("  bgp                                     BGP sessions, peers and logs\n")
 			output.WriteString("  clock                                   Current system time\n")
 			output.WriteString("  compare                                 Difference between candidate and running configuration\n")
-			output.WriteString("  configuration                           Current configuration\n")
 			output.WriteString("  protocol                                Routing protocol information\n")
 			output.WriteString("  resource                                System resources\n")
+			output.WriteString("  running-config                          Current configuration\n")
 			output.WriteString("  security                                Security and access control\n")
 			output.WriteString("  service                                 Service status and configuration\n")
 			output.WriteString("  snmp                                    SNMP agent status\n")
@@ -4611,7 +4641,7 @@ func showHelp(line string) {
 			fmt.Println("  <cr>                                    Clear the screen")
 		}
 
-		if len(args) >= 2 && args[0] == "show" && args[1] == "configuration" {
+		if len(args) >= 2 && args[0] == "show" && args[1] == "running-config" {
 			switch len(args) {
 			case 2:
 				fmt.Println("  <cr>                                    Configured settings")
@@ -4692,7 +4722,7 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "show" && args[1] == "configuration" {
+		if len(args) == 2 && args[0] == "show" && args[1] == "running-config" {
 			fmt.Println("  <cr>                                    Display current configuration")
 			return
 		}
@@ -5296,7 +5326,7 @@ func isFloofOSHelpTopic(args []string) bool {
 		return true
 	case "set", "show", "delete", "create", "clear":
 		switch args[1] {
-		case "all", "backups", "bgp", "configuration", "hostname", "resource",
+		case "all", "backups", "bgp", "hostname", "resource", "running-config",
 			"security", "service", "system", "traffic", "user", "users", "wireguard":
 			return true
 		}
@@ -5742,6 +5772,8 @@ func executeFloofOS(line string) {
 			return
 		}
 
+		reloadStaticRoutes()
+
 		if isBGPConfigured() {
 			yamlContent, err := generatePathvectorYAML()
 			if err != nil {
@@ -5783,6 +5815,8 @@ func executeFloofOS(line string) {
 				}
 			}
 		}
+
+		warnAbsentInterfaceConfig()
 
 		writeCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg dump -o /etc/vpp/dataplane.yaml")
 		writeOutput, writeErr := writeCmd.CombinedOutput()
@@ -5996,9 +6030,9 @@ func executeFloofOS(line string) {
 	case "show":
 		if len(args) == 1 {
 			showConfiguration()
-		} else if len(args) == 2 && args[1] == "configuration" {
+		} else if len(args) == 2 && args[1] == "running-config" {
 			showConfiguration()
-		} else if len(args) == 3 && args[1] == "configuration" && args[2] == "all" {
+		} else if len(args) == 3 && args[1] == "running-config" && args[2] == "all" {
 			showFullConfiguration()
 		} else if len(args) == 2 && (args[1] == "backups" || args[1] == "backup") {
 			showAllBackups()
@@ -6775,7 +6809,7 @@ func renderRunningConfig() []string {
 		}
 	}
 
-	return statements
+	return append(statements, readStaticRoutes()...)
 }
 
 func buildConfiguration() string {
@@ -6955,6 +6989,13 @@ func buildConfiguration() string {
 			}
 			output.WriteString("!\n")
 		}
+	}
+
+	if routes := readStaticRoutes(); len(routes) > 0 {
+		for _, route := range routes {
+			output.WriteString(route + "\n")
+		}
+		output.WriteString("!\n")
 	}
 
 	bgpEnabled := true
@@ -7548,7 +7589,7 @@ func isFloofOSCommand(line string) bool {
 			return true
 		}
 		secondWord := args[1]
-		if secondWord == "configuration" || secondWord == "backups" || secondWord == "backup" ||
+		if secondWord == "running-config" || secondWord == "backups" || secondWord == "backup" ||
 			secondWord == "system" || secondWord == "resource" || secondWord == "users" || secondWord == "log" ||
 			secondWord == "security" || secondWord == "service" {
 			return true
@@ -7788,14 +7829,12 @@ func pathvectorStatus() ([]bgpSession, string, bool) {
 	}
 
 	if message, failed := pathvectorFailure(raw); failed {
-		if isBGPConfigured() {
-			fmt.Println("Error: pathvector could not read the BGP configuration")
-			if message != "" {
-				fmt.Printf("  %s\n", message)
-			}
-		} else {
-			fmt.Println("BGP is not configured")
-			fmt.Println("Start with: set bgp asn <1-4294967295> and set bgp router-id <address>")
+		if !isBGPConfigured() {
+			return nil, "", true
+		}
+		fmt.Println("Error: pathvector could not read the BGP configuration")
+		if message != "" {
+			fmt.Printf("  %s\n", message)
 		}
 		return nil, "", false
 	}
@@ -7848,15 +7887,6 @@ func showBGPSummary() {
 	out.WriteString(fmt.Sprintf("  Sessions:      %d total, %d established, %d down\n",
 		len(sessions), established, len(sessions)-established))
 	out.WriteString(fmt.Sprintf("  Prefixes:      %d received, %d advertised\n", received, advertised))
-
-	if len(sessions) == 0 {
-		out.WriteString("\nNo BGP sessions are running\n")
-		if configured == 0 {
-			out.WriteString("Use 'set bgp peer <name>' to configure a peer\n")
-		}
-		fmt.Print(out.String())
-		return
-	}
 
 	out.WriteString("\n")
 	out.WriteString(bgpSessionTable(sessions))
@@ -9160,6 +9190,7 @@ var configFiles = []string{
 	"/etc/vpp/config/vppcfg.vpp",
 	"/etc/vpp/config/tail.vpp",
 	"/etc/vpp/dataplane.yaml",
+	staticRoutesFile,
 	"/etc/floofctl/users.json",
 	"/etc/floofctl/log.conf",
 	"/etc/hostname",
@@ -9244,7 +9275,12 @@ func handleIpRouteCommand(args []string) bool {
 		return true
 	}
 	action := args[2]
+	if applyingCommit && (action == "add" || action == "del") {
+		applyStaticRouteStatement(strings.Join(args, " "))
+		return true
+	}
 	if action == "add" {
+		fmt.Println("Note: this route stays in the VPP FIB only, the router's own traffic will not use it")
 		executeVPP(args)
 		routeCmd := strings.Join(args, " ")
 		addTailCommand(routeCmd)
@@ -10986,6 +11022,7 @@ func restoreRollback(num int) {
 		return
 	}
 
+	staticRoutesChanged = true
 	resetHelpCache()
 	if configSession.Open() {
 		configSession.Committed(renderRunningConfig())
@@ -11005,6 +11042,9 @@ func restoreConfigFiles(sourcePath string) bool {
 		data, err := os.ReadFile(backupFile)
 		if err != nil {
 			if os.IsNotExist(err) {
+				if file == staticRoutesFile {
+					os.Remove(file)
+				}
 				continue
 			}
 			fmt.Printf("Error: Failed to read %s\n", filename)
