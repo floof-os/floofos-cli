@@ -37,6 +37,7 @@ func newTestSession(t *testing.T, active []string) {
 	t.Cleanup(func() { hostnameFile = previousHostnameFile })
 
 	scratch := t.TempDir()
+	useTestRoutingFiles(t, scratch)
 	hostnameFile = filepath.Join(scratch, "hostname")
 	if err := os.WriteFile(hostnameFile, []byte("CORE-ROUTER-JKT\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -49,14 +50,54 @@ func newTestSession(t *testing.T, active []string) {
 	loginUsername = "irsyad"
 }
 
+func useTestRoutingFiles(t *testing.T, scratch string) {
+	t.Helper()
+
+	previous := []string{routingStatementsFile, pathvectorFile, ospfConfigFile, routingScratchDir, linuxInterfaceDir, pathvectorBinary}
+	previousRegenerate := routingRegenerate
+	t.Cleanup(func() {
+		routingStatementsFile, pathvectorFile, ospfConfigFile = previous[0], previous[1], previous[2]
+		routingScratchDir, linuxInterfaceDir, pathvectorBinary = previous[3], previous[4], previous[5]
+		routingRegenerate = previousRegenerate
+	})
+
+	routingStatementsFile = filepath.Join(scratch, "routing.conf")
+	pathvectorFile = filepath.Join(scratch, "pathvector.yml")
+	ospfConfigFile = filepath.Join(scratch, "bird", "manual-floofos-ospf.conf")
+	routingScratchDir = filepath.Join(scratch, "routing-scratch")
+	linuxInterfaceDir = filepath.Join(scratch, "net")
+	pathvectorBinary = filepath.Join(scratch, "pathvector")
+	routingRegenerate = false
+
+	for _, name := range []string{"lo", "ge-1-0", "ge-1-1"} {
+		if err := os.MkdirAll(filepath.Join(linuxInterfaceDir, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	script := "#!/bin/sh\necho \"$@\" >> \"" + filepath.Join(scratch, "pathvector.log") + "\"\nexit 0\n"
+	if err := os.WriteFile(pathvectorBinary, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pathvectorCalls(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(pathvectorBinary), "pathvector.log"))
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
 func TestPromptMarkerTracksPendingChanges(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512", "set service ssh port 22"})
+	newTestSession(t, []string{"set protocols bgp asn 64512", "set service ssh port 22"})
 
 	if got := getPrompt(); got != "irsyad@CORE-ROUTER-JKT[.]# " {
 		t.Fatalf("clean prompt = %q", got)
 	}
 
-	if !stageConfigStatement("set bgp router-id 10.0.0.1") {
+	if !stageConfigStatement("set routing-options router-id 10.0.0.1") {
 		t.Fatal("statement was not staged")
 	}
 	if got := getPrompt(); got != "irsyad@CORE-ROUTER-JKT[1]# " {
@@ -68,7 +109,7 @@ func TestPromptMarkerTracksPendingChanges(t *testing.T) {
 		t.Fatalf("a value change must add exactly one, got %q", got)
 	}
 
-	stageConfigStatement("delete bgp router-id")
+	stageConfigStatement("delete routing-options router-id")
 	if got := getPrompt(); got != "irsyad@CORE-ROUTER-JKT[1]# " {
 		t.Fatalf("undoing an addition must drop the count, got %q", got)
 	}
@@ -80,24 +121,24 @@ func TestPromptMarkerTracksPendingChanges(t *testing.T) {
 }
 
 func TestDeletingRunningStatementCountsAsChange(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512", "set bgp router-id 10.0.0.1"})
+	newTestSession(t, []string{"set protocols bgp asn 64512", "set routing-options router-id 10.0.0.1"})
 
-	stageConfigStatement("delete bgp router-id")
+	stageConfigStatement("delete routing-options router-id")
 	if configSession.Count() != 1 {
 		t.Fatalf("expected 1 change, got %d", configSession.Count())
 	}
 
 	compare := configSession.Compare()
-	if compare != "-  set bgp router-id 10.0.0.1\n" {
+	if compare != "-  set routing-options router-id 10.0.0.1\n" {
 		t.Fatalf("unexpected compare output: %q", compare)
 	}
 }
 
 func TestOperationalModeNeverStages(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512"})
+	newTestSession(t, []string{"set protocols bgp asn 64512"})
 	currentMode = OperationalMode
 
-	if stageConfigStatement("set bgp router-id 10.0.0.1") {
+	if stageConfigStatement("set routing-options router-id 10.0.0.1") {
 		t.Fatal("operational mode must not stage configuration")
 	}
 	if configSession.Count() != 0 {
@@ -106,20 +147,20 @@ func TestOperationalModeNeverStages(t *testing.T) {
 }
 
 func TestCommitReplayIsNotRestaged(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512"})
+	newTestSession(t, []string{"set protocols bgp asn 64512"})
 
 	applyingCommit = true
 	defer func() { applyingCommit = false }()
 
-	if stageConfigStatement("set bgp router-id 10.0.0.1") {
+	if stageConfigStatement("set routing-options router-id 10.0.0.1") {
 		t.Fatal("statements replayed by commit must not be staged again")
 	}
 }
 
 func TestDiscardClearsCandidate(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512"})
+	newTestSession(t, []string{"set protocols bgp asn 64512"})
 
-	stageConfigStatement("set bgp router-id 10.0.0.1")
+	stageConfigStatement("set routing-options router-id 10.0.0.1")
 	stageConfigStatement("set hostname edge-1")
 	if configSession.Count() != 2 {
 		t.Fatalf("expected 2 changes, got %d", configSession.Count())
@@ -136,10 +177,6 @@ func TestDiscardClearsCandidate(t *testing.T) {
 
 func TestStatementRankOrdersPeerAfterGlobal(t *testing.T) {
 	ordered := []string{
-		"set bgp asn 64512",
-		"set bgp policy upstream remote-as 65000",
-		"set bgp peer transit-a remote-as 65000",
-		"set bgp system kernel table 100",
 		"set hostname edge-1",
 		`create user bob password "$6$abc"`,
 		`set service ssh key bob "ssh-ed25519 AAAA"`,
@@ -165,9 +202,9 @@ func TestOperationalPromptShowsUserAndHost(t *testing.T) {
 }
 
 func TestCompareRendersModificationAsTwoLines(t *testing.T) {
-	newTestSession(t, []string{"set bgp peer transit-a remote-as 65000"})
+	newTestSession(t, []string{"set protocols bgp peer transit-a remote-as 65000"})
 
-	stageConfigStatement("set bgp peer transit-a remote-as 65001")
+	stageConfigStatement("set protocols bgp peer transit-a remote-as 65001")
 
 	compare := configSession.Compare()
 	lines := strings.Split(strings.TrimRight(compare, "\n"), "\n")

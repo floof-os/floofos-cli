@@ -31,6 +31,12 @@ func TestOperationalAbbreviations(t *testing.T) {
 		"sh bgp":                "show bgp",
 		"sh bgp sum":            "show bgp summary",
 		"sh bgp pe transit rec": "show bgp peer transit received-routes",
+		"sh bgp pe transit eff": "show bgp peer transit effective",
+		"sh os nei":             "show ospf neighbors",
+		"sh ospfv3 int":         "show ospfv3 interface",
+		"sh bfd ses":            "show bfd sessions",
+		"sh runn pro bgp":       "show running-config protocols bgp",
+		"sh runn rou":           "show running-config routing-options",
 		"sh sys log":            "show system logging",
 		"sh lcp":                "show lcp",
 		"sh vlib graph":         "show vlib graph",
@@ -77,30 +83,30 @@ func TestAbbreviationNeverTurnsIntoADifferentCommand(t *testing.T) {
 }
 
 func TestConfigurationAbbreviations(t *testing.T) {
-	newTestSession(t, nil)
-	previous := bgpConfig
-	previousFrozen := bgpStateFrozen
-	t.Cleanup(func() { bgpConfig = previous; bgpStateFrozen = previousFrozen; resetHelpCache() })
-	bgpStateFrozen = true
-	newSweepConfig(t)
-	bgpConfig.Peers["transit"] = &BGPPeer{ASN: 65001, Neighbors: []string{"192.0.2.1"}}
+	newTestSession(t, []string{
+		"set protocols bgp peer transit remote-as 65001",
+		"set protocols bgp peer transit neighbor 192.0.2.1",
+		"set protocols bgp peer transit import local-pref 100",
+	})
 	resetHelpCache()
+	t.Cleanup(resetHelpCache)
 
 	cases := map[string]string{
-		"se bgp asn 65000":                   "set bgp asn 65000",
-		"del bgp asn":                        "delete bgp asn",
-		"com":                                "commit",
-		"com ch":                             "commit check",
-		"ex":                                 "exit",
-		"ro":                                 "rollback",
-		"ip ro add 0.0.0.0/0 via 192.0.2.1":  "ip route add 0.0.0.0/0 via 192.0.2.1",
-		"se bgp pe transit rem 65001":        "set bgp peer transit remote-as 65001",
-		"se bgp pe transit rou local-pr 100": "set bgp peer transit route local-pref 100",
-		"se bgp sys ker le":                  "set bgp system kernel learn",
-		"del bgp pe transit rou local-pref":  "delete bgp peer transit route local-pref",
-		"delete bgp peer tra":                "delete bgp peer tra",
-		"trace add dpdk-input 10":            "trace add dpdk-input 10",
-		`set bgp peer transit description "sh run  x"`: `set bgp peer transit description "sh run  x"`,
+		"se pro bgp asn 65000":                   "set protocols bgp asn 65000",
+		"del pro bgp pe transit imp local-pref":  "delete protocols bgp peer transit import local-pref",
+		"com":                                    "commit",
+		"com ch":                                 "commit check",
+		"ex":                                     "exit",
+		"ro":                                     "rollback",
+		"ip ro add 0.0.0.0/0 via 192.0.2.1":      "ip route add 0.0.0.0/0 via 192.0.2.1",
+		"se pro bgp pe transit rem 65001":        "set protocols bgp peer transit remote-as 65001",
+		"se pro bgp pe transit imp local-pr 100": "set protocols bgp peer transit import local-pref 100",
+		"se rou ker le en":                       "set routing-options kernel learn enable",
+		"se pro ospf ar 0 int ge-1-0 passi en":   "set protocols ospf area 0 interface ge-1-0 passive enable",
+		"se pro bgp pe transit imp lim act res":  "set protocols bgp peer transit import limit action restart",
+		"delete protocols bgp peer tra":          "delete protocols bgp peer tra",
+		"trace add dpdk-input 10":                "trace add dpdk-input 10",
+		`set protocols bgp peer transit description "sh run  x"`: `set protocols bgp peer transit description "sh run  x"`,
 	}
 
 	for input, want := range cases {
@@ -113,15 +119,12 @@ func TestConfigurationAbbreviations(t *testing.T) {
 
 func TestAbbreviatedPasswordsAreStillRedactedInTheAuditLog(t *testing.T) {
 	newTestSession(t, nil)
-	previous := bgpConfig
-	previousFrozen := bgpStateFrozen
-	t.Cleanup(func() { bgpConfig = previous; bgpStateFrozen = previousFrozen; resetHelpCache() })
-	bgpStateFrozen = true
-	newSweepConfig(t)
+	resetHelpCache()
+	t.Cleanup(resetHelpCache)
 
 	for _, input := range []string{
 		"cr us bob pa s3cret",
-		"se bgp pe sweep ses passw s3cret",
+		"se pro bgp pe sweep ses passw s3cret",
 	} {
 		expanded, _ := expandCommand(input)
 		if !strings.Contains(expanded, " password s3cret") {
@@ -132,7 +135,7 @@ func TestAbbreviatedPasswordsAreStillRedactedInTheAuditLog(t *testing.T) {
 		}
 	}
 
-	if _, resolved := resolveCommand("se bgp pe sweep ses pas s3cret"); resolved {
+	if _, resolved := resolveCommand("se pro bgp pe sweep ses pas s3cret"); resolved {
 		t.Error("an ambiguous keyword next to a password reached the audit log")
 	}
 }
@@ -147,14 +150,14 @@ func TestRootAbbreviationsReportAmbiguity(t *testing.T) {
 	}
 
 	currentMode = ConfigurationMode
-	if _, ambiguous := expandCommand("de bgp asn"); !reflect.DeepEqual(ambiguous, []string{"debug", "delete"}) {
-		t.Errorf(`expandCommand("de bgp asn") reported %v`, ambiguous)
+	if _, ambiguous := expandCommand("de protocols bgp asn"); !reflect.DeepEqual(ambiguous, []string{"debug", "delete"}) {
+		t.Errorf(`expandCommand("de protocols bgp asn") reported %v`, ambiguous)
 	}
 
-	if _, ambiguous := expandCommand("se bgp system k x"); len(ambiguous) > 0 {
+	if _, ambiguous := expandCommand("se rou k x"); len(ambiguous) > 0 {
 		t.Errorf("an unambiguous keyword was reported: %v", ambiguous)
 	}
-	if _, ambiguous := expandCommand("se bgp peer sweep ro"); !reflect.DeepEqual(ambiguous, []string{"role", "route"}) {
+	if _, ambiguous := expandCommand("se pro bgp peer sweep r"); !reflect.DeepEqual(ambiguous, []string{"remote-as", "role"}) {
 		t.Errorf("a FloofOS keyword should report its ambiguity, got %v", ambiguous)
 	}
 	if _, ambiguous := expandCommand("sh run"); !reflect.DeepEqual(ambiguous, []string{"running-config", "runtime"}) {
@@ -170,15 +173,28 @@ func TestRootAbbreviationsReportAmbiguity(t *testing.T) {
 }
 
 func TestCompleteCommandsAreNeverRewritten(t *testing.T) {
-	newTestSession(t, nil)
-	previous := bgpConfig
-	previousFrozen := bgpStateFrozen
-	t.Cleanup(func() { bgpConfig = previous; bgpStateFrozen = previousFrozen; resetHelpCache() })
-	bgpStateFrozen = true
+	statements := []string{
+		"set routing-options router-id 192.0.2.1",
+		"set routing-options static route 10.0.0.0/8 next-hop 192.0.2.9",
+		"set protocols bgp asn 65000",
+		"set protocols bgp peer-group TRANSIT import filter rpki enable",
+		"set protocols bgp peer UP1 peer-group TRANSIT",
+		"set protocols bgp peer UP1 remote-as 174",
+		"set protocols bgp peer UP1 neighbor 203.0.113.1",
+		"set protocols bgp peer UP1 import only-receive 10.0.0.0/8 upto /24",
+		"set protocols bgp peer UP1 export action-community local-as:peer-as:9 reject",
+		`set protocols bgp peer UP1 description "edge uplink"`,
+		"set protocols bfd interface ge-1-0 interval 300",
+		"set protocols ospf area 0 interface ge-1-0 cost 10",
+		"set protocols ospfv3 area 0 interface lo passive enable",
+		"set system logging routing enable",
+		"set service ssh port 22",
+	}
+	newTestSession(t, statements)
+	resetHelpCache()
+	t.Cleanup(resetHelpCache)
 
-	statements := sweepStatements(t)
 	for _, statement := range statements {
-		newSweepConfig(t)
 		got, ambiguous := expandCommand(statement)
 		if got != statement || len(ambiguous) > 0 {
 			t.Errorf("expandCommand(%q) = %q %v", statement, got, ambiguous)

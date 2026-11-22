@@ -16,18 +16,19 @@ import (
 
 func TestValidateStatementAcceptsRealConfiguration(t *testing.T) {
 	for _, statement := range []string{
-		"set bgp asn 64512",
-		"set bgp router-id 10.0.0.1",
-		"set bgp peer transit-a remote-as 65000",
-		"set bgp peer transit-a neighbor 192.0.2.1",
-		"set bgp prefixes 192.0.2.0/24",
+		"set protocols bgp asn 64512",
+		"set routing-options router-id 10.0.0.1",
+		"set protocols bgp peer transit-a remote-as 65000",
+		"set protocols bgp peer transit-a neighbor 192.0.2.1",
+		"set protocols bgp network 192.0.2.0/24",
+		"set system logging routing enable",
 		"set security firewall enable",
 		"set security fail2ban maxretry 5",
 		"set security rate-limit ssh 10",
 		"set service ssh port 2222",
 		"set system time-zone Asia/Jakarta",
 		"set hostname CORE-ROUTER-JKT",
-		"delete bgp peer transit-a",
+		"delete protocols bgp peer transit-a",
 		"set interface xe0 ip address 192.0.2.1/30",
 		"set acl-plugin interface xe0 input acl 1",
 	} {
@@ -39,10 +40,11 @@ func TestValidateStatementAcceptsRealConfiguration(t *testing.T) {
 
 func TestValidateStatementRejectsUnknownKeywords(t *testing.T) {
 	cases := map[string]string{
-		"set bgp peer transit-a remote-ass 65000": "remote-ass",
-		"set security firewal enable":             "firewal",
-		"set service ssh prt 2222":                "prt",
-		"set bgp rooter-id 10.0.0.1":              "rooter-id",
+		"set protocols bgp peer transit-a remote-ass 65000": "remote-ass",
+		"set security firewal enable":                       "firewal",
+		"set service ssh prt 2222":                          "prt",
+		"set routing-options rooter-id 10.0.0.1":            "rooter-id",
+		"set system logging routing maybe":                  "maybe",
 	}
 
 	for statement, badToken := range cases {
@@ -58,10 +60,10 @@ func TestValidateStatementRejectsUnknownKeywords(t *testing.T) {
 }
 
 func TestStagingRejectsInvalidStatements(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512"})
+	newTestSession(t, []string{"set protocols bgp asn 64512"})
 
 	output := captureOutput(func() {
-		stageConfigStatement("set bgp peer transit-a remote-ass 65000")
+		stageConfigStatement("set protocols bgp peer transit-a remote-ass 65000")
 	})
 
 	if !strings.Contains(output, "remote-ass") {
@@ -73,10 +75,10 @@ func TestStagingRejectsInvalidStatements(t *testing.T) {
 }
 
 func TestStagingAcceptsValidStatements(t *testing.T) {
-	newTestSession(t, []string{"set bgp asn 64512"})
+	newTestSession(t, []string{"set protocols bgp asn 64512"})
 
 	output := captureOutput(func() {
-		stageConfigStatement("set bgp peer transit-a remote-as 65000")
+		stageConfigStatement("set protocols bgp peer transit-a remote-as 65000")
 	})
 
 	if strings.TrimSpace(output) != "" {
@@ -104,14 +106,15 @@ func TestSuppressPagerKeepsLongHelpOutOfTheReader(t *testing.T) {
 
 func TestValidateStatementRejectsIncompleteCommands(t *testing.T) {
 	for _, statement := range []string{
-		"set bgp",
-		"delete bgp",
+		"set protocols bgp",
+		"set routing-options",
 		"set security",
 		"set security firewall",
 		"set service ssh",
-		"set bgp peer",
-		"set bgp peer transit-a",
-		"set bgp peer transit-a session",
+		"set protocols bgp peer",
+		"set protocols bgp peer transit-a",
+		"set protocols bgp peer transit-a session",
+		"set system logging routing",
 		"delete user",
 		"set system",
 	} {
@@ -128,11 +131,12 @@ func TestValidateStatementRejectsIncompleteCommands(t *testing.T) {
 
 func TestValidateStatementAcceptsCompleteCommands(t *testing.T) {
 	for _, statement := range []string{
-		"set bgp merge-paths",
-		"set bgp merge-paths disable",
-		"set bgp system kernel table 100",
-		"set bgp peer transit-a shutdown",
-		"delete bgp peer transit-a",
+		"set routing-options kernel merge-paths",
+		"set routing-options kernel merge-paths disable",
+		"set routing-options kernel table 100",
+		"set protocols bgp peer transit-a shutdown",
+		"delete protocols bgp peer transit-a",
+		"delete protocols bgp",
 		"delete user bob",
 		"delete security firewall rule web",
 		"set service ssh root-login enable",
@@ -145,16 +149,43 @@ func TestValidateStatementAcceptsCompleteCommands(t *testing.T) {
 
 func TestIncompleteDeleteNeverReachesTheCandidate(t *testing.T) {
 	newTestSession(t, []string{
-		"set bgp asn 64512",
-		"set bgp peer transit-a remote-as 65000",
+		"set protocols bgp asn 64512",
+		"set protocols bgp peer transit-a remote-as 65000",
 		`create user bob password "$6$abc"`,
 	})
 
-	for _, statement := range []string{"delete bgp", "delete user"} {
-		captureOutput(func() { stageConfigStatement(statement) })
-		if configSession.Count() != 0 {
-			t.Fatalf("%q wiped %d statements from the candidate", statement, configSession.Count())
-		}
+	captureOutput(func() { stageConfigStatement("delete user") })
+	if configSession.Count() != 0 {
+		t.Fatalf("delete user wiped %d statements from the candidate", configSession.Count())
+	}
+}
+
+func TestRoutingDeleteRemovesOnlyItsOwnBranch(t *testing.T) {
+	newTestSession(t, []string{
+		"set routing-options router-id 192.0.2.1",
+		"set protocols bgp asn 64512",
+		"set protocols bgp peer transit-a remote-as 65000",
+		"set protocols bgp peer transit-a neighbor 192.0.2.1",
+		"set protocols bgp peer transit-b remote-as 65001",
+		"set protocols ospf area 0 interface ge-1-0",
+	})
+
+	captureOutput(func() { stageConfigStatement("delete protocols bgp peer transit-a") })
+	candidate := strings.Join(configSession.Candidate(), "\n")
+	if strings.Contains(candidate, "transit-a") || !strings.Contains(candidate, "transit-b") {
+		t.Fatalf("delete of one peer removed the wrong statements:\n%s", candidate)
+	}
+
+	captureOutput(func() { stageConfigStatement("delete protocols bgp") })
+	candidate = strings.Join(configSession.Candidate(), "\n")
+	if strings.Contains(candidate, "protocols bgp") || !strings.Contains(candidate, "protocols ospf") ||
+		!strings.Contains(candidate, "routing-options router-id") {
+		t.Fatalf("delete protocols bgp removed the wrong statements:\n%s", candidate)
+	}
+
+	output := captureOutput(func() { stageConfigStatement("delete protocols bgp peer transit-z") })
+	if !strings.Contains(output, "statement not found") {
+		t.Fatalf("deleting a missing statement must say so, got %q", output)
 	}
 }
 

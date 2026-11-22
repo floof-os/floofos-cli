@@ -29,7 +29,7 @@ func useTempConfirmFile(t *testing.T) {
 
 func TestPendingCommitConfirmReadsBackWhatWasWritten(t *testing.T) {
 	useTempConfirmFile(t)
-	newTestSession(t, []string{"set bgp asn 64512", "set service ssh port 22"})
+	newTestSession(t, []string{"set protocols bgp asn 64512", "set service ssh port 22"})
 
 	if _, found := pendingCommitConfirm(); found {
 		t.Fatal("no confirmation should be pending yet")
@@ -85,23 +85,23 @@ func TestCancelCommitConfirmIsSilentWhenNothingIsPending(t *testing.T) {
 
 func TestRollbackTargetRestoresThePreCommitConfiguration(t *testing.T) {
 	before := []string{
-		"set bgp asn 64512",
-		"set bgp peer transit-a remote-as 65000",
+		"set protocols bgp asn 64512",
+		"set protocols bgp peer transit-a remote-as 65000",
 		"set service ssh port 22",
 	}
 	after := []string{
-		"set bgp asn 64512",
-		"set bgp peer transit-a remote-as 65999",
+		"set protocols bgp asn 64512",
+		"set protocols bgp peer transit-a remote-as 65999",
 		"set service ssh port 2222",
-		"set bgp router-id 10.0.0.1",
+		"set routing-options router-id 10.0.0.1",
 	}
 
 	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
 	for _, want := range []string{
-		"delete bgp router-id",
-		"set bgp peer transit-a remote-as 65000",
+		"delete routing-options router-id",
+		"set protocols bgp peer transit-a remote-as 65000",
 		"set service ssh port 22",
 	} {
 		if !strings.Contains(joined, want) {
@@ -114,62 +114,47 @@ func TestRollbackTargetRestoresThePreCommitConfiguration(t *testing.T) {
 	}
 }
 
-func TestOrderedStatementsPutsGlobalBeforePeer(t *testing.T) {
+func TestOrderedStatementsPutsSystemBeforeServices(t *testing.T) {
 	target := []string{
 		"set service ssh port 22",
-		"set bgp peer transit-a remote-as 65000",
-		"set bgp asn 64512",
+		"set system time-zone Asia/Jakarta",
+		"set hostname edge-1",
 	}
 	pending, _ := orderedStatements(config.Diff(nil, target), target)
 
-	if pending[0] != "set bgp asn 64512" {
-		t.Fatalf("global BGP must be applied first, got %q", pending[0])
+	if pending[0] != "set hostname edge-1" {
+		t.Fatalf("the hostname must be applied first, got %q", pending[0])
 	}
 	if pending[len(pending)-1] != "set service ssh port 22" {
 		t.Fatalf("service statements must come last, got %q", pending[len(pending)-1])
 	}
 }
 
-func TestOrderedStatementsCollapsesWholeObjectDeletions(t *testing.T) {
-	before := []string{"set bgp asn 64512"}
+func TestOrderedStatementsCollapsesWholeUserDeletions(t *testing.T) {
+	before := []string{"set hostname edge-1"}
 	after := []string{
-		"set bgp asn 64512",
-		"set bgp peer transit-a remote-as 65000",
-		"set bgp peer transit-a neighbor 192.0.2.1",
-		"set bgp peer transit-a description \"upstream\"",
+		"set hostname edge-1",
 		`create user bob password "$6$abc"`,
 	}
 
 	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
-	if strings.Count(joined, "delete bgp peer transit-a") != 1 {
-		t.Fatalf("the peer must be removed once, as a whole:\n%s", joined)
-	}
-	if strings.Contains(joined, "delete bgp peer transit-a remote-as") {
-		t.Fatalf("per-field deletions must be collapsed:\n%s", joined)
-	}
-	if !strings.Contains(joined, "delete user bob") {
-		t.Fatalf("the user was not removed:\n%s", joined)
+	if strings.Count(joined, "delete user bob") != 1 {
+		t.Fatalf("the user must be removed once:\n%s", joined)
 	}
 }
 
-func TestOrderedStatementsKeepsFieldDeletionWhenObjectSurvives(t *testing.T) {
-	before := []string{
-		"set bgp peer transit-a remote-as 65000",
-	}
+func TestRoutingRemovalsUseTheirOwnKey(t *testing.T) {
+	before := []string{"set protocols bgp peer transit-a remote-as 65000"}
 	after := []string{
-		"set bgp peer transit-a remote-as 65000",
-		"set bgp peer transit-a description \"upstream\"",
+		"set protocols bgp peer transit-a remote-as 65000",
+		"set protocols bgp peer transit-a description \"upstream\"",
 	}
 
 	pending, _ := orderedStatements(config.Diff(after, before), before)
 
-	joined := strings.Join(pending, "\n")
-	if !strings.Contains(joined, "delete bgp peer transit-a description") {
-		t.Fatalf("a single field must be removed on its own:\n%s", joined)
-	}
-	if strings.Contains(joined, "\ndelete bgp peer transit-a\n") || joined == "delete bgp peer transit-a" {
-		t.Fatalf("a surviving peer must not be deleted wholesale:\n%s", joined)
+	if len(pending) != 1 || pending[0] != "delete protocols bgp peer transit-a description" {
+		t.Fatalf("unexpected removal plan: %q", pending)
 	}
 }

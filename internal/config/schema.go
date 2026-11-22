@@ -16,6 +16,27 @@ import (
 
 var schemaIndex = buildSchemaIndex()
 
+type RuleSpec struct {
+	Pattern string
+	Values  int
+	Multi   bool
+}
+
+const ValuesOneOrMore = valuesOneOrMore
+
+var registeredRules []rule
+
+func AddRules(specs []RuleSpec) {
+	for _, spec := range specs {
+		registeredRules = append(registeredRules, rule{
+			pattern: strings.Fields(spec.Pattern),
+			values:  spec.Values,
+			multi:   spec.Multi,
+		})
+	}
+	schemaIndex = buildSchemaIndex()
+}
+
 func buildSchemaIndex() map[string][]rule {
 	index := make(map[string][]rule)
 
@@ -55,44 +76,9 @@ func buildSchema() []rule {
 		}
 	}
 
-	flag := func(prefix string, names ...string) {
-		for _, name := range names {
-			add(prefix+" "+name, valuesZeroOrMore, false)
-		}
-	}
-
-	scalar("set bgp", "asn", "router-id", "rtr-server", "irr-server", "irr-query-timeout",
-		"peeringdb-url", "peeringdb-query-timeout", "source4", "source6", "confederation")
-	freeform("set bgp", "bgpq-args", "peeringdb-api-key", "raw-config")
-	list("set bgp", "prefixes", "local-communities", "origin-communities", "blocklist",
-		"blocklist-urls", "blocklist-files", "bogon-asns", "transit-asns", "bogons4", "bogons6",
-		"prefix-communities", "authorized-providers")
-	flag("set bgp", "accept-default", "blackhole-bogon-asns", "default-route", "keep-filtered",
-		"merge-paths", "no-accept", "no-announce", "peeringdb-cache", "rpki-enable", "stun")
-
-	scalar("set bgp system kernel", "table", "scan-time")
-	list("set bgp system kernel", "accept4", "accept6", "reject4", "reject6",
-		"srd-communities", "statics")
-	flag("set bgp system kernel", "export", "learn", "reject-connected")
-
-	scalar("set bgp system optimizer", "cache-size", "latency-threshold", "packet-loss-threshold",
-		"probe-count", "probe-interval", "probe-timeout", "modifier")
-	list("set bgp system optimizer", "targets")
-	flag("set bgp system optimizer", "exit-on-cache-full", "probe-udp")
-
-	scalar("set bgp peer *", "remote-as", "policy", "as-set")
-	freeform("set bgp peer *", "description")
-	list("set bgp peer *", "neighbor", "tags", "prefixes")
-	flag("set bgp peer *", "shutdown")
-
-	scalar("set bgp policy *", "remote-as", "policy", "as-set")
-	freeform("set bgp policy *", "description")
-	list("set bgp policy *", "neighbor", "tags", "prefixes")
-	flag("set bgp policy *", "shutdown")
-
-	add("set bgp logging", 1, false)
 	add("set all logging", 1, false)
 	add("set system logging", 1, false)
+	add("set system logging routing", 1, false)
 	add("set hostname", 1, false)
 	add("set system time-zone", 1, false)
 
@@ -109,6 +95,8 @@ func buildSchema() []rule {
 	freeform("set service snmp", "community", "location", "contact")
 
 	add("create user * password", valuesOneOrMore, false)
+
+	rules = append(rules, registeredRules...)
 
 	sort.SliceStable(rules, func(i, j int) bool {
 		return len(rules[i].pattern) > len(rules[j].pattern)

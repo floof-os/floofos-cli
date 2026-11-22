@@ -51,9 +51,15 @@ func TestCompleterDescendsAfterTrailingSpace(t *testing.T) {
 	assertContains(t, got, "set system logging disable")
 }
 
-func TestCompleterOffersBGPAtTopLevel(t *testing.T) {
-	assertContains(t, completionsFor(t, ConfigurationMode, "set b"), "set bgp")
+func TestCompleterOffersRoutingAtTopLevel(t *testing.T) {
+	assertContains(t, completionsFor(t, ConfigurationMode, "set p"), "set protocols")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set r"), "set routing-options")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete p"), "delete protocols")
+	assertMissing(t, completionsFor(t, ConfigurationMode, "set b"), "set bgp")
 	assertContains(t, completionsFor(t, OperationalMode, "show b"), "show bgp")
+	assertContains(t, completionsFor(t, OperationalMode, "show os"), "show ospf")
+	assertContains(t, completionsFor(t, OperationalMode, "show bfd "), "show bfd sessions")
+	assertContains(t, completionsFor(t, OperationalMode, "show running-config "), "show running-config protocols")
 }
 
 func TestCompleterDropsShowLog(t *testing.T) {
@@ -67,19 +73,16 @@ func TestCompleterOffersSSHKeyAfterPassword(t *testing.T) {
 	assertContains(t, got, "create user irsyad password secret123 ssh-key")
 }
 
-func TestCompleterDescendsIntoBGPPeerGroups(t *testing.T) {
-	previous := bgpConfig
-	bgpConfig = &BGPConfig{
-		Templates: map[string]*BGPPeer{},
-		Peers:     map[string]*BGPPeer{"upstream": {}},
-	}
-	defer func() { bgpConfig = previous }()
+func TestCompleterDescendsIntoBGPPeers(t *testing.T) {
+	newTestSession(t, []string{"set protocols bgp peer upstream remote-as 65001"})
 
-	assertContains(t, completionsFor(t, ConfigurationMode, "set bgp peer "), "set bgp peer upstream")
-	assertContains(t, completionsFor(t, ConfigurationMode, "set bgp peer upstream "), "set bgp peer upstream remote-as")
-	assertContains(t, completionsFor(t, ConfigurationMode, "set bgp peer upstream session "), "set bgp peer upstream session passive")
-	assertContains(t, completionsFor(t, ConfigurationMode, "set bgp peer upstream session passive "), "set bgp peer upstream session passive disable")
-	assertContains(t, completionsFor(t, ConfigurationMode, "set bgp peer upstream shutdown "), "set bgp peer upstream shutdown disable")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer "), "set protocols bgp peer upstream")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer upstream "), "set protocols bgp peer upstream remote-as")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer upstream session "), "set protocols bgp peer upstream session passive")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer upstream session passive "), "set protocols bgp peer upstream session passive disable")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer upstream shutdown "), "set protocols bgp peer upstream shutdown enable")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols ospf area 0 interface "), "set protocols ospf area 0 interface ge-1-0")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set protocols bgp peer upstream import limit action "), "set protocols bgp peer upstream import limit action restart")
 }
 
 func TestCompleterKeepsPartialWordMatching(t *testing.T) {
@@ -140,32 +143,26 @@ func TestIsPasswordHash(t *testing.T) {
 	}
 }
 
-func TestCompleterDeleteBGPValueLists(t *testing.T) {
-	previous := bgpConfig
-	bgpConfig = &BGPConfig{
-		Global: BGPGlobal{
-			Prefixes: []string{"192.0.2.0/24"},
-			Kernel:   &BGPKernel{Accept4: []string{"198.51.100.0/24"}},
-			MRT:      map[string]*BGPMRT{"collector": {}},
-		},
-		Templates: map[string]*BGPPeer{},
-		Peers: map[string]*BGPPeer{
-			"upstream": {
-				Neighbors:   []string{"192.0.2.1", "2001:db8::1"},
-				AddOnImport: []string{"65001,100"},
-			},
-		},
-	}
-	defer func() { bgpConfig = previous }()
+func TestCompleterDeleteOffersOnlyWhatExists(t *testing.T) {
+	newTestSession(t, []string{
+		"set protocols bgp network 192.0.2.0/24",
+		"set routing-options kernel accept ipv4 static_x",
+		"set routing-options mrt collector table master4",
+		"set protocols bgp peer upstream neighbor 192.0.2.1",
+		"set protocols bgp peer upstream neighbor 2001:db8::1",
+		"set protocols bgp peer upstream import community add 65001:100",
+		"set protocols bgp peer upstream session passive enable",
+	})
 
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp peer "), "delete bgp peer upstream")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp peer upstream "), "delete bgp peer upstream neighbor")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp peer upstream neighbor "), "delete bgp peer upstream neighbor 192.0.2.1")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp peer upstream session "), "delete bgp peer upstream session passive")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp peer upstream community add-on-import "), "delete bgp peer upstream community add-on-import 65001,100")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp prefixes "), "delete bgp prefixes 192.0.2.0/24")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp system mrt "), "delete bgp system mrt collector")
-	assertContains(t, completionsFor(t, ConfigurationMode, "delete bgp system kernel accept4 "), "delete bgp system kernel accept4 198.51.100.0/24")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer "), "delete protocols bgp peer upstream")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer upstream "), "delete protocols bgp peer upstream neighbor")
+	assertMissing(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer upstream "), "delete protocols bgp peer upstream description")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer upstream neighbor "), "delete protocols bgp peer upstream neighbor 192.0.2.1")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer upstream session "), "delete protocols bgp peer upstream session passive")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp peer upstream import community add "), "delete protocols bgp peer upstream import community add 65001:100")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete protocols bgp network "), "delete protocols bgp network 192.0.2.0/24")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete routing-options mrt "), "delete routing-options mrt collector")
+	assertContains(t, completionsFor(t, ConfigurationMode, "delete routing-options kernel accept ipv4 "), "delete routing-options kernel accept ipv4 static_x")
 }
 
 func TestPathvectorFatalIsNotParsedAsASession(t *testing.T) {

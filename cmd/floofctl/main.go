@@ -12,7 +12,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/floof-os/floofos-cli/internal/config"
 	"github.com/floof-os/floofos-cli/internal/readline"
+	"github.com/floof-os/floofos-cli/internal/routing"
 	"github.com/floof-os/floofos-cli/internal/security"
 	"github.com/floof-os/floofos-cli/internal/snmp"
 	"github.com/floof-os/floofos-cli/internal/system"
@@ -108,7 +108,6 @@ var completionTree = map[string][]string{
 		"commit",
 		"create",
 		"delete",
-		"edit",
 		"ip",
 		"mpls",
 		"ping",
@@ -129,12 +128,6 @@ var completionTree = map[string][]string{
 		"debug",
 		"dump",
 	},
-	"edit": {
-		"bgp",
-	},
-	"edit bgp": {
-		"raw",
-	},
 	"commit": {
 		"check",
 		"comment",
@@ -142,11 +135,41 @@ var completionTree = map[string][]string{
 	},
 	"show running-config": {
 		"all",
+		"protocols",
+		"routing-options",
+	},
+	"show running-config protocols": {
+		"bfd",
+		"bgp",
+		"ospf",
+		"ospfv3",
+	},
+	"show ospf": {
+		"interface",
+		"lsadb",
+		"neighbors",
+		"route",
+		"state",
+		"topology",
+	},
+	"show ospfv3": {
+		"interface",
+		"lsadb",
+		"neighbors",
+		"route",
+		"state",
+		"topology",
+	},
+	"show bfd": {
+		"sessions",
 	},
 	"show": {
 		"backups",
+		"bfd",
 		"bgp",
 		"compare",
+		"ospf",
+		"ospfv3",
 		"protocol",
 		"resource",
 		"running-config",
@@ -425,7 +448,6 @@ var completionTree = map[string][]string{
 	"show lcp":           {},
 	"show bond":          {},
 	"show bridge-domain": {},
-	"show bfd":           {},
 	"show ipsec": {
 		"sa",
 		"spd",
@@ -546,7 +568,8 @@ var completionTree = map[string][]string{
 	"set": {
 		"hostname",
 		"all",
-		"bgp",
+		"protocols",
+		"routing-options",
 		"system",
 		"security",
 		"service",
@@ -690,93 +713,11 @@ var completionTree = map[string][]string{
 	"set system logging": {
 		"enable",
 		"disable",
+		"routing",
 	},
-	"set bgp": {
-		"asn",
-		"router-id",
-		"prefixes",
-		"local-communities",
-		"origin-communities",
-		"prefix-communities",
-		"authorized-providers",
-		"blocklist",
-		"blocklist-urls",
-		"blocklist-files",
-		"bogon-asns",
-		"transit-asns",
-		"rtr-server",
-		"irr-server",
-		"irr-query-timeout",
-		"bgpq-args",
-		"peeringdb-api-key",
-		"peeringdb-url",
-		"peeringdb-query-timeout",
-		"peeringdb-cache",
-		"accept-default",
-		"default-route",
-		"merge-paths",
-		"keep-filtered",
-		"rpki-enable",
-		"blackhole-bogon-asns",
-		"no-announce",
-		"no-accept",
-		"stun",
-		"source4",
-		"source6",
-		"confederation",
-		"raw-config",
-		"bogons4",
-		"bogons6",
-		"system",
-		"policy",
-		"peer",
-		"logging",
-	},
-	"set bgp logging": {
+	"set system logging routing": {
 		"enable",
 		"disable",
-	},
-	"set bgp system": {
-		"kernel",
-		"mrt",
-		"optimizer",
-	},
-	"set bgp system kernel": {
-		"learn",
-		"export",
-		"table",
-		"scan-time",
-		"reject-connected",
-		"accept4",
-		"accept6",
-		"reject4",
-		"reject6",
-		"statics",
-		"srd-communities",
-	},
-	"set bgp system optimizer": {
-		"targets",
-		"latency-threshold",
-		"packet-loss-threshold",
-		"modifier",
-		"probe-count",
-		"probe-timeout",
-		"probe-interval",
-		"cache-size",
-		"probe-udp",
-		"exit-on-cache-full",
-	},
-	"set bgp policy": {
-		"<policy-name>",
-	},
-	"set bgp peer": {
-		"<peer-name>",
-	},
-	"delete bgp peer": {
-		"<peer-name>",
-	},
-	"delete bgp policy": {
-		"<policy-name>",
 	},
 	"set security": {
 		"firewall",
@@ -857,77 +798,8 @@ var completionTree = map[string][]string{
 		"memif",
 		"sub-interface",
 		"wireguard",
-		"bgp",
-	},
-	"delete bgp": {
-		"asn",
-		"router-id",
-		"prefixes",
-		"local-communities",
-		"origin-communities",
-		"prefix-communities",
-		"authorized-providers",
-		"blocklist",
-		"blocklist-urls",
-		"blocklist-files",
-		"bogon-asns",
-		"transit-asns",
-		"bogons4",
-		"bogons6",
-		"rtr-server",
-		"irr-server",
-		"irr-query-timeout",
-		"bgpq-args",
-		"peeringdb-api-key",
-		"peeringdb-url",
-		"peeringdb-query-timeout",
-		"peeringdb-cache",
-		"accept-default",
-		"default-route",
-		"merge-paths",
-		"keep-filtered",
-		"rpki-enable",
-		"blackhole-bogon-asns",
-		"no-announce",
-		"no-accept",
-		"stun",
-		"source4",
-		"source6",
-		"confederation",
-		"raw-config",
-		"system",
-		"policy",
-		"peer",
-	},
-	"delete bgp system": {
-		"kernel",
-		"optimizer",
-		"mrt",
-	},
-	"delete bgp system kernel": {
-		"learn",
-		"export",
-		"table",
-		"scan-time",
-		"reject-connected",
-		"accept4",
-		"accept6",
-		"reject4",
-		"reject6",
-		"statics",
-		"srd-communities",
-	},
-	"delete bgp system optimizer": {
-		"targets",
-		"latency-threshold",
-		"packet-loss-threshold",
-		"modifier",
-		"probe-count",
-		"probe-timeout",
-		"probe-interval",
-		"cache-size",
-		"probe-udp",
-		"exit-on-cache-full",
+		"protocols",
+		"routing-options",
 	},
 	"delete wireguard": {
 		"keypair",
@@ -1691,6 +1563,21 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
+	if len(args) >= 2 && args[0] == "show" && (args[1] == "ospf" || args[1] == "ospfv3") {
+		showOSPFCommand(args[1], args[2:])
+		return false
+	}
+
+	if len(args) >= 2 && args[0] == "show" && args[1] == "bfd" {
+		showBFDCommand(args[2:])
+		return false
+	}
+
+	if len(args) >= 3 && args[0] == "show" && args[1] == "running-config" && isRoutingNamespace(args[2]) {
+		showRoutingConfiguration(args[2:])
+		return false
+	}
+
 	line := strings.Join(args, " ")
 
 	if cmd == "system" || (len(args) >= 3 && args[0] == "set" && args[1] == "system") || (len(args) >= 3 && args[0] == "show" && args[1] == "system" && args[2] == "time") {
@@ -1763,22 +1650,6 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
-	if len(args) >= 3 && args[0] == "set" && args[1] == "bgp" && args[2] == "logging" {
-		if len(args) == 4 && args[3] == "enable" {
-			setLogBGPEnable()
-		} else if len(args) == 4 && args[3] == "disable" {
-			setLogBGPDisable()
-		} else {
-			fmt.Println("Usage: set bgp logging <enable|disable>")
-		}
-		return false
-	}
-
-	if isBGPCommand(args) {
-		handleBGPCommand(args)
-		return false
-	}
-
 	if handleCustomBIRDCommand(args) {
 		return false
 	}
@@ -1836,6 +1707,11 @@ func completer(line string) []string {
 		return nil
 	}
 
+	if len(words) >= 3 && (words[0] == "set" || words[0] == "delete") && isRoutingNamespace(words[1]) {
+		candidates := routing.Complete(words, routingExisting(), dataplaneInterfaces())
+		return prefixMatches(words[:len(words)-1], candidates, words[len(words)-1])
+	}
+
 	var rootKey string
 	if currentMode == OperationalMode {
 		rootKey = "_root_op"
@@ -1882,15 +1758,8 @@ func completer(line string) []string {
 		return nil
 	}
 
-	if contextKey == "set bgp peer" || contextKey == "delete bgp peer" {
-		peerNames := getBGPPeerNames()
-		if len(peerNames) > 0 {
-			candidates = append(peerNames, "<peer-name>")
-		}
-	}
-
 	if contextKey == "show bgp peer" || contextKey == "clear bgp peer" {
-		peerNames := getBGPPeerNames()
+		peerNames := routingPeerNames()
 		if len(peerNames) > 0 {
 			candidates = append(peerNames, "<peer-name>")
 		}
@@ -1915,7 +1784,7 @@ func completer(line string) []string {
 	}
 
 	if len(words) >= 5 && words[0] == "show" && words[1] == "bgp" && words[2] == "peer" {
-		candidates = []string{"summary", "advertised-routes", "received-routes", "rejected-routes"}
+		candidates = []string{"summary", "advertised-routes", "received-routes", "rejected-routes", "effective"}
 		prefix = words[len(words)-1]
 		prefixWords = words[:len(words)-1]
 	}
@@ -1924,918 +1793,6 @@ func completer(line string) []string {
 		candidates = []string{"soft", "hard"}
 		prefix = words[len(words)-1]
 		prefixWords = words[:len(words)-1]
-	}
-
-	if contextKey == "set bgp policy" || contextKey == "delete bgp policy" {
-		policyNames := getBGPPolicyNames()
-		if len(policyNames) > 0 {
-			candidates = append(policyNames, "<policy-name>")
-		}
-	}
-
-	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" {
-		peerOptions := []string{
-			"remote-as", "neighbor", "description", "policy", "tags", "shutdown",
-			"session", "route", "filter", "community", "capability", "limit",
-			"security", "role", "hook", "prefixes", "as-set",
-		}
-		candidates = peerOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 5 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" {
-		policyOptions := []string{
-			"route", "filter", "community", "capability", "limit",
-			"security", "role", "hook", "session",
-		}
-		candidates = policyOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
-		peerDeleteOptions := []string{
-			"remote-as", "neighbor", "description", "policy", "tags", "shutdown",
-			"session", "route", "filter", "community", "limit", "capability", "security", "role", "hook",
-			"password", "listen4", "listen6", "local-port", "neighbor-port", "multihop", "passive", "direct", "bfd", "session-global",
-			"local-pref", "local-pref4", "local-pref6", "default-local-pref",
-			"prepends", "prepend-path", "clear-path", "transit-lock",
-			"announce", "dont-announce", "only-announce", "prefixes",
-			"announce-default", "announce-originated", "announce-all",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"import-next-hop", "export-next-hop", "set-local-pref",
-			"add-on-import", "add-on-export", "remove-private-asns", "prefer-older-routes",
-			"filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
-			"filter-transit-asns", "filter-as-set", "filter-blocklist", "filter-prefix-length",
-			"filter-max-prefix", "filter-never-via-route-servers", "filter-aspa",
-			"strict-rpki", "irr-accept-child-prefixes",
-			"dont-receive", "only-receive",
-			"remove-communities", "remove-all-communities", "prefix-communities",
-			"interpret-communities", "allow-blackhole-community", "blackhole-in", "blackhole-out",
-			"as-prefs", "community-prefs",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"auto-import-limits",
-			"allow-local-as", "add-path-tx", "add-path-rx", "mp-unicast-46",
-			"advertise-hostname", "disable-after-error", "honor-graceful-shutdown",
-			"auto-as-set", "auto-as-set-members",
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-			"rr-client", "rs-client", "confederation-member", "require-roles", "role",
-			"as-set", "as-set-members",
-			"pre-import-filter", "post-import-filter", "pre-import-accept", "pre-export", "pre-export-final",
-		}
-		candidates = peerDeleteOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 5 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
-		policyDeleteOptions := []string{
-			"session", "route", "filter", "community", "limit", "capability", "security", "role", "hook",
-			"local-pref", "local-pref4", "local-pref6", "default-local-pref",
-			"prepends", "prepend-path", "clear-path", "transit-lock",
-			"announce", "dont-announce", "only-announce",
-			"announce-default", "announce-originated", "announce-all",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"add-on-import", "add-on-export", "remove-private-asns", "prefer-older-routes",
-			"filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
-			"filter-transit-asns", "filter-as-set", "filter-blocklist", "filter-prefix-length",
-			"filter-max-prefix", "filter-never-via-route-servers", "filter-aspa",
-			"strict-rpki", "irr-accept-child-prefixes", "prefixes",
-			"dont-receive", "only-receive",
-			"remove-communities", "remove-all-communities", "prefix-communities",
-			"interpret-communities", "allow-blackhole-community", "blackhole-in", "blackhole-out",
-			"as-prefs", "community-prefs",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"auto-import-limits",
-			"allow-local-as", "add-path-tx", "add-path-rx", "mp-unicast-46",
-			"advertise-hostname", "disable-after-error", "honor-graceful-shutdown",
-			"auto-as-set", "auto-as-set-members",
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-			"rr-client", "rs-client", "confederation-member", "require-roles",
-			"pre-import-filter", "post-import-filter", "pre-import-accept", "pre-export", "pre-export-final",
-		}
-		candidates = policyDeleteOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 4 && words[0] == "delete" && words[1] == "bgp" {
-		switch words[2] {
-		case "prefixes":
-			if bgpConfig != nil && len(bgpConfig.Global.Prefixes) > 0 {
-				candidates = bgpConfig.Global.Prefixes
-				prefix = ""
-			}
-		case "local-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.LocalCommunities) > 0 {
-				candidates = bgpConfig.Global.LocalCommunities
-				prefix = ""
-			}
-		case "origin-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.OriginCommunities) > 0 {
-				candidates = bgpConfig.Global.OriginCommunities
-				prefix = ""
-			}
-		case "blocklist":
-			if bgpConfig != nil && len(bgpConfig.Global.Blocklist) > 0 {
-				candidates = bgpConfig.Global.Blocklist
-				prefix = ""
-			}
-		case "blocklist-urls":
-			if bgpConfig != nil && len(bgpConfig.Global.BlocklistURLs) > 0 {
-				candidates = bgpConfig.Global.BlocklistURLs
-				prefix = ""
-			}
-		case "blocklist-files":
-			if bgpConfig != nil && len(bgpConfig.Global.BlocklistFiles) > 0 {
-				candidates = bgpConfig.Global.BlocklistFiles
-				prefix = ""
-			}
-		case "bogons4":
-			if bgpConfig != nil && len(bgpConfig.Global.Bogons4) > 0 {
-				candidates = bgpConfig.Global.Bogons4
-				prefix = ""
-			}
-		case "bogons6":
-			if bgpConfig != nil && len(bgpConfig.Global.Bogons6) > 0 {
-				candidates = bgpConfig.Global.Bogons6
-				prefix = ""
-			}
-		case "bogon-asns":
-			if bgpConfig != nil && len(bgpConfig.Global.BogonASNs) > 0 {
-				candidates = bgpConfig.Global.BogonASNs
-				prefix = ""
-			}
-		case "transit-asns":
-			if bgpConfig != nil && len(bgpConfig.Global.TransitASNs) > 0 {
-				candidates = make([]string, len(bgpConfig.Global.TransitASNs))
-				for i, asn := range bgpConfig.Global.TransitASNs {
-					candidates[i] = strconv.Itoa(asn)
-				}
-				prefix = ""
-			}
-		case "prefix-communities":
-			if bgpConfig != nil && len(bgpConfig.Global.PrefixCommunities) > 0 {
-				candidates = make([]string, 0, len(bgpConfig.Global.PrefixCommunities))
-				for k := range bgpConfig.Global.PrefixCommunities {
-					candidates = append(candidates, k)
-				}
-				prefix = ""
-			}
-		case "authorized-providers":
-			if bgpConfig != nil && len(bgpConfig.Global.AuthorizedProviders) > 0 {
-				candidates = make([]string, 0, len(bgpConfig.Global.AuthorizedProviders))
-				for k := range bgpConfig.Global.AuthorizedProviders {
-					candidates = append(candidates, k)
-				}
-				prefix = ""
-			}
-		case "peer":
-			if names := getBGPPeerNames(); len(names) > 0 {
-				candidates = names
-				prefix = ""
-			}
-		case "policy":
-			if names := getBGPPolicyNames(); len(names) > 0 {
-				candidates = names
-				prefix = ""
-			}
-		}
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
-		sessionOptions := []string{
-			"bfd", "direct", "listen4", "listen6", "local-port",
-			"multihop", "neighbor-port", "passive", "password", "session-global",
-		}
-		candidates = sessionOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "route" {
-		routeOptions := []string{
-			"allow-local-as", "announce-all", "announce-default", "announce-originated",
-			"as-prefs", "clear-path", "default-local-pref",
-			"export-next-hop", "import-next-hop", "local-pref", "local-pref4", "local-pref6",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"prefer-older-routes", "prepend-path", "prepends",
-			"remove-private-asns", "set-local-pref", "transit-lock",
-		}
-		candidates = routeOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "filter" {
-		filterOptions := []string{
-			"as-set", "as-set-members", "dont-announce", "dont-receive",
-			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
-			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
-			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
-			"filter-transit-asns", "irr-accept-child-prefixes",
-			"only-announce", "only-receive", "prefixes", "strict-rpki",
-		}
-		candidates = filterOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "community" {
-		communityOptions := []string{
-			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
-			"blackhole-in", "blackhole-out", "community-prefs",
-			"interpret-communities", "prefix-communities",
-			"remove-all-communities", "remove-communities",
-		}
-		candidates = communityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "limit" {
-		limitOptions := []string{
-			"auto-as-set", "auto-as-set-members", "auto-import-limits",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-		}
-		candidates = limitOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "capability" {
-		capabilityOptions := []string{
-			"add-path-rx", "add-path-tx", "advertise-hostname",
-			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
-		}
-		candidates = capabilityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "security" {
-		securityOptions := []string{
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-		}
-		candidates = securityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "role" {
-		roleOptions := []string{
-			"confederation-member", "require-roles", "role",
-			"route-reflector", "route-server",
-		}
-		candidates = roleOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" && words[4] == "hook" {
-		hookOptions := []string{
-			"post-import-filter", "pre-export", "pre-export-final",
-			"pre-import-accept", "pre-import-filter", "session-global",
-		}
-		candidates = hookOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "route" {
-		routeOptions := []string{
-			"allow-local-as", "announce-all", "announce-default", "announce-originated",
-			"as-prefs", "clear-path", "default-local-pref",
-			"local-pref", "local-pref4", "local-pref6",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"prefer-older-routes", "prepend-path", "prepends",
-			"remove-private-asns", "transit-lock",
-		}
-		candidates = routeOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "filter" {
-		filterOptions := []string{
-			"as-set", "as-set-members", "dont-announce", "dont-receive",
-			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
-			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
-			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
-			"filter-transit-asns", "irr-accept-child-prefixes",
-			"only-announce", "only-receive", "prefixes", "strict-rpki",
-		}
-		candidates = filterOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "community" {
-		communityOptions := []string{
-			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
-			"blackhole-in", "blackhole-out", "community-prefs",
-			"interpret-communities", "prefix-communities",
-			"remove-all-communities", "remove-communities",
-		}
-		candidates = communityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "limit" {
-		limitOptions := []string{
-			"auto-as-set", "auto-as-set-members", "auto-import-limits",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-		}
-		candidates = limitOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "capability" {
-		capabilityOptions := []string{
-			"add-path-rx", "add-path-tx", "advertise-hostname",
-			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
-		}
-		candidates = capabilityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "security" {
-		securityOptions := []string{
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-		}
-		candidates = securityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "role" {
-		roleOptions := []string{
-			"confederation-member", "require-roles", "role",
-			"route-reflector", "route-server",
-		}
-		candidates = roleOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" && words[4] == "hook" {
-		hookOptions := []string{
-			"post-import-filter", "pre-export", "pre-export-final",
-			"pre-import-accept", "pre-import-filter", "session-global",
-		}
-		candidates = hookOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
-		peerName := words[3]
-		option := words[4]
-		if bgpConfig != nil {
-			if peer, ok := bgpConfig.Peers[peerName]; ok {
-				var valueCandidates []string
-				switch option {
-				case "neighbor":
-					valueCandidates = peer.Neighbors
-				case "tags":
-					valueCandidates = peer.Tags
-				case "announce":
-					valueCandidates = peer.Announce
-				case "dont-announce":
-					valueCandidates = peer.DontAnnounce
-				case "only-announce":
-					valueCandidates = peer.OnlyAnnounce
-				case "dont-receive":
-					valueCandidates = peer.DontReceive
-				case "only-receive":
-					valueCandidates = peer.OnlyReceive
-				case "prefixes":
-					valueCandidates = peer.Prefixes
-				case "add-on-import":
-					valueCandidates = peer.AddOnImport
-				case "add-on-export":
-					valueCandidates = peer.AddOnExport
-				case "remove-communities":
-					valueCandidates = peer.RemoveCommunities
-				case "transit-lock":
-					valueCandidates = peer.TransitLock
-				case "as-set-members":
-					valueCandidates = make([]string, len(peer.ASSetMembers))
-					for i, v := range peer.ASSetMembers {
-						valueCandidates[i] = strconv.Itoa(v)
-					}
-				case "prepend-path":
-					valueCandidates = make([]string, len(peer.PrependPath))
-					for i, v := range peer.PrependPath {
-						valueCandidates[i] = strconv.Itoa(v)
-					}
-				case "as-prefs":
-					valueCandidates = make([]string, 0, len(peer.ASPrefs))
-					for k := range peer.ASPrefs {
-						valueCandidates = append(valueCandidates, strconv.Itoa(k))
-					}
-				case "prefix-communities":
-					valueCandidates = make([]string, 0, len(peer.PrefixCommunities))
-					for k := range peer.PrefixCommunities {
-						valueCandidates = append(valueCandidates, k)
-					}
-				case "community-prefs":
-					valueCandidates = make([]string, 0, len(peer.CommunityPrefs))
-					for k := range peer.CommunityPrefs {
-						valueCandidates = append(valueCandidates, k)
-					}
-				}
-				if len(valueCandidates) > 0 {
-					candidates = valueCandidates
-					prefix = ""
-				}
-			}
-		}
-	}
-
-	if len(words) == 7 && words[0] == "delete" && words[1] == "bgp" && words[2] == "peer" {
-		peerName := words[3]
-		group := words[4]
-		subOption := words[5]
-		if bgpConfig != nil {
-			if peer, ok := bgpConfig.Peers[peerName]; ok {
-				var valueCandidates []string
-				switch group {
-				case "community":
-					switch subOption {
-					case "add-on-import":
-						valueCandidates = peer.AddOnImport
-					case "add-on-export":
-						valueCandidates = peer.AddOnExport
-					case "announce":
-						valueCandidates = peer.Announce
-					case "remove-communities":
-						valueCandidates = peer.RemoveCommunities
-					case "prefix-communities":
-						valueCandidates = make([]string, 0, len(peer.PrefixCommunities))
-						for k := range peer.PrefixCommunities {
-							valueCandidates = append(valueCandidates, k)
-						}
-					case "community-prefs":
-						valueCandidates = make([]string, 0, len(peer.CommunityPrefs))
-						for k := range peer.CommunityPrefs {
-							valueCandidates = append(valueCandidates, k)
-						}
-					}
-				case "filter":
-					switch subOption {
-					case "dont-announce":
-						valueCandidates = peer.DontAnnounce
-					case "only-announce":
-						valueCandidates = peer.OnlyAnnounce
-					case "dont-receive":
-						valueCandidates = peer.DontReceive
-					case "only-receive":
-						valueCandidates = peer.OnlyReceive
-					case "prefixes":
-						valueCandidates = peer.Prefixes
-					case "as-set-members":
-						valueCandidates = make([]string, len(peer.ASSetMembers))
-						for i, v := range peer.ASSetMembers {
-							valueCandidates[i] = strconv.Itoa(v)
-						}
-					}
-				case "route":
-					switch subOption {
-					case "as-prefs":
-						valueCandidates = make([]string, 0, len(peer.ASPrefs))
-						for k := range peer.ASPrefs {
-							valueCandidates = append(valueCandidates, strconv.Itoa(k))
-						}
-					case "prepend-path":
-						valueCandidates = make([]string, len(peer.PrependPath))
-						for i, v := range peer.PrependPath {
-							valueCandidates[i] = strconv.Itoa(v)
-						}
-					case "transit-lock":
-						valueCandidates = peer.TransitLock
-					}
-				}
-				if len(valueCandidates) > 0 {
-					candidates = valueCandidates
-					prefix = ""
-				}
-			}
-		}
-	}
-
-	if len(words) == 6 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
-		policyName := words[3]
-		option := words[4]
-		if bgpConfig != nil {
-			if policy, ok := bgpConfig.Templates[policyName]; ok {
-				var valueCandidates []string
-				switch option {
-				case "announce":
-					valueCandidates = policy.Announce
-				case "dont-announce":
-					valueCandidates = policy.DontAnnounce
-				case "only-announce":
-					valueCandidates = policy.OnlyAnnounce
-				case "dont-receive":
-					valueCandidates = policy.DontReceive
-				case "only-receive":
-					valueCandidates = policy.OnlyReceive
-				case "add-on-import":
-					valueCandidates = policy.AddOnImport
-				case "add-on-export":
-					valueCandidates = policy.AddOnExport
-				case "remove-communities":
-					valueCandidates = policy.RemoveCommunities
-				case "transit-lock":
-					valueCandidates = policy.TransitLock
-				case "prepend-path":
-					valueCandidates = make([]string, len(policy.PrependPath))
-					for i, v := range policy.PrependPath {
-						valueCandidates[i] = strconv.Itoa(v)
-					}
-				case "as-prefs":
-					valueCandidates = make([]string, 0, len(policy.ASPrefs))
-					for k := range policy.ASPrefs {
-						valueCandidates = append(valueCandidates, strconv.Itoa(k))
-					}
-				case "prefix-communities":
-					valueCandidates = make([]string, 0, len(policy.PrefixCommunities))
-					for k := range policy.PrefixCommunities {
-						valueCandidates = append(valueCandidates, k)
-					}
-				case "community-prefs":
-					valueCandidates = make([]string, 0, len(policy.CommunityPrefs))
-					for k := range policy.CommunityPrefs {
-						valueCandidates = append(valueCandidates, k)
-					}
-				}
-				if len(valueCandidates) > 0 {
-					candidates = valueCandidates
-					prefix = ""
-				}
-			}
-		}
-	}
-
-	if len(words) == 7 && words[0] == "delete" && words[1] == "bgp" && words[2] == "policy" {
-		policyName := words[3]
-		group := words[4]
-		subOption := words[5]
-		if bgpConfig != nil {
-			if policy, ok := bgpConfig.Templates[policyName]; ok {
-				var valueCandidates []string
-				switch group {
-				case "community":
-					switch subOption {
-					case "add-on-import":
-						valueCandidates = policy.AddOnImport
-					case "add-on-export":
-						valueCandidates = policy.AddOnExport
-					case "announce":
-						valueCandidates = policy.Announce
-					case "remove-communities":
-						valueCandidates = policy.RemoveCommunities
-					case "prefix-communities":
-						valueCandidates = make([]string, 0, len(policy.PrefixCommunities))
-						for k := range policy.PrefixCommunities {
-							valueCandidates = append(valueCandidates, k)
-						}
-					case "community-prefs":
-						valueCandidates = make([]string, 0, len(policy.CommunityPrefs))
-						for k := range policy.CommunityPrefs {
-							valueCandidates = append(valueCandidates, k)
-						}
-					}
-				case "filter":
-					switch subOption {
-					case "dont-announce":
-						valueCandidates = policy.DontAnnounce
-					case "only-announce":
-						valueCandidates = policy.OnlyAnnounce
-					case "dont-receive":
-						valueCandidates = policy.DontReceive
-					case "only-receive":
-						valueCandidates = policy.OnlyReceive
-					case "prefixes":
-						valueCandidates = policy.Prefixes
-					case "as-set-members":
-						valueCandidates = make([]string, len(policy.ASSetMembers))
-						for i, v := range policy.ASSetMembers {
-							valueCandidates[i] = strconv.Itoa(v)
-						}
-					}
-				case "route":
-					switch subOption {
-					case "as-prefs":
-						valueCandidates = make([]string, 0, len(policy.ASPrefs))
-						for k := range policy.ASPrefs {
-							valueCandidates = append(valueCandidates, strconv.Itoa(k))
-						}
-					case "prepend-path":
-						valueCandidates = make([]string, len(policy.PrependPath))
-						for i, v := range policy.PrependPath {
-							valueCandidates[i] = strconv.Itoa(v)
-						}
-					case "transit-lock":
-						valueCandidates = policy.TransitLock
-					}
-				}
-				if len(valueCandidates) > 0 {
-					candidates = valueCandidates
-					prefix = ""
-				}
-			}
-		}
-	}
-
-	if len(words) >= 4 && words[0] == "delete" && words[1] == "bgp" && words[2] == "system" {
-		if bgpConfig != nil {
-			switch words[3] {
-			case "kernel":
-				if len(words) == 6 && bgpConfig.Global.Kernel != nil {
-					k := bgpConfig.Global.Kernel
-					var valueCandidates []string
-					switch words[4] {
-					case "statics":
-						valueCandidates = make([]string, 0, len(k.Statics))
-						for key := range k.Statics {
-							valueCandidates = append(valueCandidates, key)
-						}
-					case "accept4":
-						valueCandidates = k.Accept4
-					case "accept6":
-						valueCandidates = k.Accept6
-					case "reject4":
-						valueCandidates = k.Reject4
-					case "reject6":
-						valueCandidates = k.Reject6
-					case "srd-communities":
-						valueCandidates = k.SRDCommunities
-					}
-					if len(valueCandidates) > 0 {
-						candidates = valueCandidates
-						prefix = ""
-					}
-				}
-			case "optimizer":
-				if len(words) == 6 && words[4] == "targets" && bgpConfig.Global.Optimizer != nil {
-					if len(bgpConfig.Global.Optimizer.Targets) > 0 {
-						candidates = bgpConfig.Global.Optimizer.Targets
-						prefix = ""
-					}
-				}
-			case "mrt":
-				if len(words) == 5 && bgpConfig.Global.MRT != nil {
-					mrtNames := make([]string, 0, len(bgpConfig.Global.MRT))
-					for name := range bgpConfig.Global.MRT {
-						mrtNames = append(mrtNames, name)
-					}
-					if len(mrtNames) > 0 {
-						candidates = mrtNames
-						prefix = ""
-					}
-				}
-			}
-		}
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "session" {
-		sessionOptions := []string{
-			"bfd", "direct", "listen4", "listen6", "local-port",
-			"multihop", "neighbor-port", "passive", "password", "session-global",
-		}
-		candidates = sessionOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "route" {
-		routeOptions := []string{
-			"allow-local-as", "announce-all", "announce-default", "announce-originated",
-			"as-prefs", "clear-path", "default-local-pref",
-			"export-next-hop", "import-next-hop", "local-pref", "local-pref4", "local-pref6",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"prefer-older-routes", "prepend-path", "prepends",
-			"remove-private-asns", "set-local-pref", "transit-lock",
-		}
-		candidates = routeOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "filter" {
-		filterOptions := []string{
-			"as-set", "as-set-members", "dont-announce", "dont-receive",
-			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
-			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
-			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
-			"filter-transit-asns", "irr-accept-child-prefixes",
-			"only-announce", "only-receive", "prefixes", "strict-rpki",
-		}
-		candidates = filterOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "community" {
-		communityOptions := []string{
-			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
-			"blackhole-in", "blackhole-out", "community-prefs",
-			"interpret-communities", "prefix-communities",
-			"remove-all-communities", "remove-communities",
-		}
-		candidates = communityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "limit" {
-		limitOptions := []string{
-			"auto-as-set", "auto-as-set-members", "auto-import-limits",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-		}
-		candidates = limitOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "capability" {
-		capabilityOptions := []string{
-			"add-path-rx", "add-path-tx", "advertise-hostname",
-			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
-		}
-		candidates = capabilityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "security" {
-		securityOptions := []string{
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-		}
-		candidates = securityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "role" {
-		roleOptions := []string{
-			"confederation-member", "require-roles", "role",
-			"route-reflector", "route-server",
-		}
-		candidates = roleOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "peer" && words[4] == "hook" {
-		hookOptions := []string{
-			"post-import-filter", "pre-export", "pre-export-final",
-			"pre-import-accept", "pre-import-filter", "session-global",
-		}
-		candidates = hookOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "route" {
-		routeOptions := []string{
-			"allow-local-as", "announce-all", "announce-default", "announce-originated",
-			"as-prefs", "clear-path", "default-local-pref",
-			"local-pref", "local-pref4", "local-pref6",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"prefer-older-routes", "prepend-path", "prepends",
-			"remove-private-asns", "transit-lock",
-		}
-		candidates = routeOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "filter" {
-		filterOptions := []string{
-			"as-set", "as-set-members", "dont-announce", "dont-receive",
-			"filter-aspa", "filter-as-set", "filter-blocklist", "filter-bogon-asns",
-			"filter-bogon-routes", "filter-irr", "filter-max-prefix",
-			"filter-never-via-route-servers", "filter-prefix-length", "filter-rpki",
-			"filter-transit-asns", "irr-accept-child-prefixes",
-			"only-announce", "only-receive", "prefixes", "strict-rpki",
-		}
-		candidates = filterOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "community" {
-		communityOptions := []string{
-			"add-on-export", "add-on-import", "allow-blackhole-community", "announce",
-			"blackhole-in", "blackhole-out", "community-prefs",
-			"interpret-communities", "prefix-communities",
-			"remove-all-communities", "remove-communities",
-		}
-		candidates = communityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "limit" {
-		limitOptions := []string{
-			"auto-as-set", "auto-as-set-members", "auto-import-limits",
-			"export-limit4", "export-limit6", "export-limit-violation",
-			"import-limit4", "import-limit6", "import-limit-violation",
-			"receive-limit4", "receive-limit6", "receive-limit-violation",
-		}
-		candidates = limitOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "capability" {
-		capabilityOptions := []string{
-			"add-path-rx", "add-path-tx", "advertise-hostname",
-			"disable-after-error", "honor-graceful-shutdown", "mp-unicast-46",
-		}
-		candidates = capabilityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "security" {
-		securityOptions := []string{
-			"enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security",
-		}
-		candidates = securityOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "role" {
-		roleOptions := []string{
-			"confederation-member", "require-roles", "role",
-			"route-reflector", "route-server",
-		}
-		candidates = roleOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && words[2] == "policy" && words[4] == "hook" {
-		hookOptions := []string{
-			"post-import-filter", "pre-export", "pre-export-final",
-			"pre-import-accept", "pre-import-filter", "session-global",
-		}
-		candidates = hookOptions
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-
-	if len(words) >= 3 && words[0] == "set" && words[1] == "bgp" && isBGPGlobalFlag(words[2]) && len(words) <= 4 {
-		candidates = []string{"disable"}
-		prefix = words[len(words)-1]
-		prefixWords = words[:len(words)-1]
-	}
-	if len(words) >= 4 && words[0] == "set" && words[1] == "bgp" && words[2] == "system" {
-		if len(words) >= 5 && words[3] == "kernel" && isBGPKernelFlag(words[4]) && len(words) <= 6 {
-			candidates = []string{"disable"}
-			prefix = words[len(words)-1]
-			prefixWords = words[:len(words)-1]
-		}
-		if len(words) >= 5 && words[3] == "optimizer" && isBGPOptimizerFlag(words[4]) && len(words) <= 6 {
-			candidates = []string{"disable"}
-			prefix = words[len(words)-1]
-			prefixWords = words[:len(words)-1]
-		}
-	}
-	if len(words) >= 6 && words[0] == "set" && words[1] == "bgp" && (words[2] == "peer" || words[2] == "policy") {
-		lastOption := words[len(words)-2]
-		secondLast := ""
-		if len(words) >= 7 {
-			secondLast = words[len(words)-3]
-		}
-		if isBGPPeerFlag(lastOption) {
-			candidates = []string{"disable"}
-			prefix = words[len(words)-1]
-			prefixWords = words[:len(words)-1]
-		} else if secondLast != "" && isBGPGroupedFlag(secondLast, lastOption) {
-			candidates = []string{"disable"}
-			prefix = words[len(words)-1]
-			prefixWords = words[:len(words)-1]
-		}
 	}
 
 	return prefixMatches(prefixWords, candidates, prefix)
@@ -2859,94 +1816,6 @@ func prefixMatches(prefixWords []string, candidates []string, prefix string) []s
 	}
 
 	return matches
-}
-
-func isBGPGlobalFlag(option string) bool {
-	switch option {
-	case "peeringdb-cache", "accept-default", "default-route", "merge-paths",
-		"keep-filtered", "rpki-enable", "blackhole-bogon-asns", "no-announce",
-		"no-accept", "stun":
-		return true
-	}
-	return false
-}
-
-func isBGPKernelFlag(option string) bool {
-	switch option {
-	case "learn", "export", "reject-connected":
-		return true
-	}
-	return false
-}
-
-func isBGPOptimizerFlag(option string) bool {
-	switch option {
-	case "probe-udp", "exit-on-cache-full":
-		return true
-	}
-	return false
-}
-
-func isBGPPeerFlag(option string) bool {
-	switch option {
-	case "shutdown":
-		return true
-	}
-	return false
-}
-
-func isBGPGroupedFlag(group, option string) bool {
-	switch group {
-	case "session":
-		switch option {
-		case "multihop", "passive", "direct", "bfd":
-			return true
-		}
-	case "route":
-		switch option {
-		case "allow-local-as", "remove-private-asns", "prefer-older-routes",
-			"announce-default", "announce-originated", "announce-all",
-			"next-hop-self", "next-hop-self-ebgp", "next-hop-self-ibgp",
-			"clear-path", "set-local-pref":
-			return true
-		}
-	case "community":
-		switch option {
-		case "interpret-communities", "allow-blackhole-community",
-			"blackhole-in", "blackhole-out":
-			return true
-		}
-	case "filter":
-		switch option {
-		case "filter-rpki", "filter-irr", "filter-bogon-routes", "filter-bogon-asns",
-			"filter-transit-asns", "filter-as-set", "filter-blocklist",
-			"filter-prefix-length", "filter-max-prefix", "filter-never-via-route-servers",
-			"filter-aspa", "strict-rpki", "irr-accept-child-prefixes":
-			return true
-		}
-	case "limit":
-		switch option {
-		case "auto-import-limits", "auto-as-set", "auto-as-set-members":
-			return true
-		}
-	case "security":
-		switch option {
-		case "enforce-first-as", "enforce-peer-nexthop", "force-peer-nexthop", "ttl-security":
-			return true
-		}
-	case "role":
-		switch option {
-		case "route-reflector", "route-server", "confederation-member", "require-roles":
-			return true
-		}
-	case "capability":
-		switch option {
-		case "add-path-tx", "add-path-rx", "honor-graceful-shutdown",
-			"mp-unicast-46", "advertise-hostname", "disable-after-error":
-			return true
-		}
-	}
-	return false
 }
 
 func getPrompt() string {
@@ -3010,33 +1879,7 @@ func enterConfigurationMode() {
 	configSession.Begin(renderRunningConfig())
 	hasUnsavedChanges = configSession.Count() > 0
 	warnInheritedCandidate()
-	warnPathvectorDrift()
 	warnPendingCommitConfirm()
-}
-
-func pathvectorDigestFile() string {
-	return filepath.Join(filepath.Dir(config.CandidateFile), "pathvector.sha256")
-}
-
-func pathvectorDigest() string {
-	data, err := os.ReadFile(pathvectorFile)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
-func recordPathvectorDigest() {
-	digest := pathvectorDigest()
-	if digest == "" {
-		return
-	}
-
-	if err := os.MkdirAll(filepath.Dir(pathvectorDigestFile()), 0755); err != nil {
-		return
-	}
-
-	os.WriteFile(pathvectorDigestFile(), []byte(digest), 0600)
 }
 
 func warnInheritedCandidate() {
@@ -3058,32 +1901,22 @@ func warnPendingCommitConfirm() {
 	fmt.Println("run 'commit' to confirm it before making further changes")
 }
 
-func warnPathvectorDrift() {
-	recorded, err := os.ReadFile(pathvectorDigestFile())
-	if err != nil {
-		return
-	}
-
-	current := pathvectorDigest()
-	if current == "" || current == strings.TrimSpace(string(recorded)) {
-		return
-	}
-
-	fmt.Printf("warning: %s was modified outside floofctl\n", pathvectorFile)
-	fmt.Println("use 'edit bgp raw' to review it and fold it into the candidate configuration")
-}
-
 func stageConfigStatement(line string) bool {
 	if applyingCommit || currentMode != ConfigurationMode {
 		return false
 	}
 
-	if !config.IsConfigStatement(line) && !stagesAsStaticRoute(line) {
+	if !config.IsConfigStatement(line) {
 		return false
 	}
 
 	if !configSession.Open() {
 		configSession.Begin(renderRunningConfig())
+	}
+
+	if routing.IsRoutingStatement(line) {
+		stageRoutingStatement(line)
+		return true
 	}
 
 	if message, ok := validateStatement(line); !ok {
@@ -3101,10 +1934,6 @@ func statementRank(statement string) int {
 		prefix string
 		rank   int
 	}{
-		{"set bgp policy", 15},
-		{"set bgp peer", 20},
-		{"set bgp system", 25},
-		{"set bgp", 10},
 		{"set hostname", 30},
 		{"set system", 32},
 		{"create user", 40},
@@ -3208,6 +2037,13 @@ func inspectHelp(prefix string) helpLevel {
 
 func validateStatement(statement string) (string, bool) {
 	tokens := config.Tokenize(statement)
+	if routing.IsRouting(tokens) {
+		if _, err := routing.Parse(statement); err != nil {
+			return err.Error(), false
+		}
+		return "", true
+	}
+
 	if len(tokens) < 2 || !isFloofOSHelpTopic(tokens) {
 		return "", true
 	}
@@ -3262,12 +2098,8 @@ func validateCandidate(statements []string) bool {
 		}
 	}
 
-	if pendingStaticRouteChange(statements) {
-		if message, ok := validateStaticRoutes(configSession.Candidate()); !ok {
-			fmt.Println("error: static routes rejected by BIRD")
-			fmt.Printf("  %s\n", message)
-			failed++
-		}
+	if failed == 0 && routingPending(configSession.Candidate()) && !checkRouting(configSession.Candidate()) {
+		failed++
 	}
 
 	if failed > 0 {
@@ -3360,10 +2192,6 @@ func vppDeleteForm(statement string) (string, bool) {
 		return fmt.Sprintf("set urpf %s %s off %s", tokens[2], tokens[3], tokens[5]), true
 	}
 
-	if matchesStatementPattern(tokens, "ip route add") && len(tokens) >= 6 {
-		return "ip route del " + strings.Join(tokens[3:], " "), true
-	}
-
 	return "", false
 }
 
@@ -3379,11 +2207,7 @@ func deleteFormFor(statement string) (string, bool) {
 func objectPrefix(statement string) string {
 	tokens := strings.Fields(statement)
 
-	switch {
-	case len(tokens) >= 4 && tokens[0] == "set" && tokens[1] == "bgp" &&
-		(tokens[2] == "peer" || tokens[2] == "policy"):
-		return strings.Join(tokens[:4], " ")
-	case len(tokens) >= 3 && tokens[0] == "create" && tokens[1] == "user":
+	if len(tokens) >= 3 && tokens[0] == "create" && tokens[1] == "user" {
 		return strings.Join(tokens[:3], " ")
 	}
 
@@ -3579,9 +2403,13 @@ func runCommitConfirmRollback() {
 		fmt.Printf("warning: cannot restore the removal of '%s' automatically\n", statement)
 	}
 
+	applyRouting(state.Statements)
+
 	applyingCommit = true
 	for _, statement := range pending {
-		applyStatement(statement)
+		if !routing.IsRoutingStatement(statement) {
+			applyStatement(statement)
+		}
 	}
 	applyingCommit = false
 
@@ -3616,11 +2444,15 @@ func applyCandidate() bool {
 		return false
 	}
 
-	if len(pending) == 0 {
+	if len(pending) == 0 && !routingPending(configSession.Candidate()) {
 		return true
 	}
 
 	if !validateCandidate(pending) {
+		return false
+	}
+
+	if !applyRouting(configSession.Candidate()) {
 		return false
 	}
 
@@ -3629,6 +2461,10 @@ func applyCandidate() bool {
 
 	failed := 0
 	for _, statement := range pending {
+		if routing.IsRoutingStatement(statement) {
+			continue
+		}
+
 		output, ok := applyStatement(statement)
 		if ok {
 			continue
@@ -3764,6 +2600,21 @@ func processCommand(line string, liner *liner.State) bool {
 		return false
 	}
 
+	if len(args) >= 2 && args[0] == "show" && (args[1] == "ospf" || args[1] == "ospfv3") {
+		showOSPFCommand(args[1], args[2:])
+		return false
+	}
+
+	if len(args) >= 2 && args[0] == "show" && args[1] == "bfd" {
+		showBFDCommand(args[2:])
+		return false
+	}
+
+	if len(args) >= 3 && args[0] == "show" && args[1] == "running-config" && isRoutingNamespace(args[2]) {
+		showRoutingConfiguration(args[2:])
+		return false
+	}
+
 	if args[0] == "system" || (len(args) >= 3 && args[0] == "set" && args[1] == "system") || (len(args) >= 3 && args[0] == "show" && args[1] == "system" && args[2] == "time") {
 		handleSystemCommands(line, liner)
 		return false
@@ -3850,8 +2701,6 @@ func processCommand(line string, liner *liner.State) bool {
 }
 
 func showHelp(line string) {
-	ensureBGPConfigLoaded()
-
 	baseCmd := strings.TrimSpace(strings.TrimSuffix(line, "?"))
 	baseCmd = strings.TrimSpace(baseCmd)
 
@@ -3870,9 +2719,9 @@ func showHelp(line string) {
 		if len(args) == 1 && args[0] == "set" {
 			var output strings.Builder
 			output.WriteString("  all                                     Global configuration\n")
-			output.WriteString("  bgp                                     BGP routing protocol configuration\n")
 			output.WriteString("  hostname                                System hostname\n")
-			output.WriteString("  protocol                                Routing protocol configuration\n")
+			output.WriteString("  protocols                               Routing protocols (BGP, OSPF, OSPFv3, BFD)\n")
+			output.WriteString("  routing-options                         Routing options shared by all protocols\n")
 			output.WriteString("  security [ firewall | fail2ban ]\n")
 			output.WriteString("                                          Security and access control\n")
 			output.WriteString("  service [ ssh | snmp ]\n")
@@ -3890,25 +2739,14 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) >= 2 && args[0] == "set" && args[1] == "bgp" {
-			captureAndPage(func() { showBGPHelp(args[2:]) })
-			return
-		}
-
-		if len(args) >= 2 && args[0] == "delete" && args[1] == "bgp" {
-			captureAndPage(func() { showDeleteBGPHelp(args[2:]) })
-			return
-		}
-
-		if len(args) >= 1 && args[0] == "edit" {
-			if len(args) == 1 {
-				fmt.Println("  bgp                                     Edit BGP configuration")
+		if len(args) >= 2 && (args[0] == "set" || args[0] == "delete") && isRoutingNamespace(args[1]) {
+			text, err := routing.Help(strings.Join(config.Tokenize(baseCmd), " "), routingExisting())
+			if err != nil {
+				fmt.Println(err)
 				return
 			}
-			if len(args) >= 2 && args[1] == "bgp" {
-				fmt.Println("  raw                                     Edit /etc/pathvector.yml directly")
-				return
-			}
+			printWithPager(text)
+			return
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "service" {
@@ -4202,9 +3040,19 @@ func showHelp(line string) {
 			if len(args) == 3 {
 				fmt.Println("  disable                                 Disable audit logging")
 				fmt.Println("  enable                                  Enable audit logging")
+				fmt.Println("  routing                                 BIRD routing log (BGP, OSPF, BFD)")
 				return
 			}
 			if len(args) == 4 && (args[3] == "enable" || args[3] == "disable") {
+				fmt.Println("  <cr>                                    Apply configuration")
+				return
+			}
+			if len(args) == 4 && args[3] == "routing" {
+				fmt.Println("  disable                                 Drop BIRD messages from the system log")
+				fmt.Println("  enable                                  Keep BIRD messages in the system log")
+				return
+			}
+			if len(args) == 5 && args[3] == "routing" && (args[4] == "enable" || args[4] == "disable") {
 				fmt.Println("  <cr>                                    Apply configuration")
 				return
 			}
@@ -4235,10 +3083,14 @@ func showHelp(line string) {
 			var output strings.Builder
 			output.WriteString("  <cr>                                    Display current configuration\n")
 			output.WriteString("  backups                                 Show all backups\n")
+			output.WriteString("  bfd                                     BFD sessions\n")
 			output.WriteString("  bgp                                     BGP sessions, peers and logs\n")
 			output.WriteString("  clock                                   Current system time\n")
 			output.WriteString("  compare                                 Difference between candidate and running configuration\n")
+			output.WriteString("  ospf                                    OSPFv2 neighbors, interfaces and database\n")
+			output.WriteString("  ospfv3                                  OSPFv3 neighbors, interfaces and database\n")
 			output.WriteString("  protocol                                Routing protocol information\n")
+			output.WriteString("  protocols                               BIRD protocol status\n")
 			output.WriteString("  resource                                System resources\n")
 			output.WriteString("  running-config                          Current configuration\n")
 			output.WriteString("  security                                Security and access control\n")
@@ -4294,7 +3146,7 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			peerNames := getBGPPeerNames()
+			peerNames := routingPeerNames()
 			if len(peerNames) > 0 {
 				for _, name := range peerNames {
 					fmt.Printf("  %s\n", name)
@@ -4307,10 +3159,11 @@ func showHelp(line string) {
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
 			fmt.Println("  <cr>                                    Show peer status")
-			fmt.Println("  summary                                 Show detailed peer info from BIRD")
-			fmt.Println("  advertised-routes					   Show routes advertised to this peer")
+			fmt.Println("  advertised-routes                       Show routes advertised to this peer")
+			fmt.Println("  effective                               Final value and source of every peer setting")
 			fmt.Println("  received-routes                         Show routes received from this peer")
 			fmt.Println("  rejected-routes                         Show routes rejected from this peer")
+			fmt.Println("  summary                                 Show detailed peer info from BIRD")
 			return
 		}
 
@@ -4527,7 +3380,7 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
-			peerNames := getBGPPeerNames()
+			peerNames := routingPeerNames()
 			if len(peerNames) > 0 {
 				for _, name := range peerNames {
 					fmt.Printf("  %s\n", name)
@@ -4642,15 +3495,39 @@ func showHelp(line string) {
 		}
 
 		if len(args) >= 2 && args[0] == "show" && args[1] == "running-config" {
-			switch len(args) {
-			case 2:
+			switch {
+			case len(args) == 2:
 				fmt.Println("  <cr>                                    Configured settings")
 				fmt.Println("  all                                     Include settings left at their default")
-			case 3:
-				if args[2] != "all" {
-					fmt.Printf("unknown input `%s?'\n", args[2])
-					return
-				}
+				fmt.Println("  protocols                               Configured routing protocols")
+				fmt.Println("  routing-options                         Configured routing options")
+			case len(args) == 3 && (args[2] == "all" || args[2] == "routing-options"):
+				fmt.Println("  <cr>                                    Execute command")
+			case len(args) == 3 && args[2] == "protocols":
+				fmt.Println("  <cr>                                    Every configured routing protocol")
+				fmt.Println("  bfd                                     BFD")
+				fmt.Println("  bgp                                     BGP")
+				fmt.Println("  ospf                                    OSPFv2")
+				fmt.Println("  ospfv3                                  OSPFv3")
+			case len(args) == 4 && args[2] == "protocols" && routingShowProtocol(args[3]):
+				fmt.Println("  <cr>                                    Execute command")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			}
+			return
+		}
+
+		if len(args) >= 2 && args[0] == "show" && (args[1] == "ospf" || args[1] == "ospfv3") {
+			showOSPFHelp(args[2:])
+			return
+		}
+
+		if len(args) >= 2 && args[0] == "show" && args[1] == "bfd" {
+			switch {
+			case len(args) == 2:
+				fmt.Println("  <cr>                                    BFD summary and sessions")
+				fmt.Println("  sessions                                BFD summary and sessions")
+			case len(args) == 3 && args[2] == "sessions":
 				fmt.Println("  <cr>                                    Execute command")
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
@@ -4799,9 +3676,9 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "delete" {
 			var output strings.Builder
-			output.WriteString("  bgp [ peer | policy | system ]\n")
-			output.WriteString("                                          BGP routing protocol configuration\n")
 			output.WriteString("  hostname                                Reset hostname to default\n")
+			output.WriteString("  protocols                               Routing protocols (BGP, OSPF, OSPFv3, BFD)\n")
+			output.WriteString("  routing-options                         Routing options shared by all protocols\n")
 			output.WriteString("  system [ time-zone | logging ]\n")
 			output.WriteString("                                          Reset system settings to default\n")
 			output.WriteString("  user <username>\n")
@@ -5322,12 +4199,13 @@ func isFloofOSHelpTopic(args []string) bool {
 	}
 
 	switch args[0] {
-	case "backup", "rollback", "commit", "edit":
+	case "backup", "rollback", "commit":
 		return true
 	case "set", "show", "delete", "create", "clear":
 		switch args[1] {
 		case "all", "backups", "bgp", "hostname", "resource", "running-config",
-			"security", "service", "system", "traffic", "user", "users", "wireguard":
+			"security", "service", "system", "traffic", "user", "users", "wireguard",
+			"protocols", "routing-options", "ospf", "ospfv3", "bfd":
 			return true
 		}
 	}
@@ -5404,6 +4282,18 @@ func handleSystemConfigCommands(args []string) bool {
 
 	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "clock" {
 		return setSystemClock(args[3:])
+	}
+
+	if len(args) == 5 && args[0] == "set" && args[1] == "system" && args[2] == "logging" && args[3] == "routing" {
+		switch args[4] {
+		case "enable":
+			setLogBGPEnable()
+		case "disable":
+			setLogBGPDisable()
+		default:
+			return false
+		}
+		return true
 	}
 
 	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
@@ -5772,50 +4662,6 @@ func executeFloofOS(line string) {
 			return
 		}
 
-		reloadStaticRoutes()
-
-		if isBGPConfigured() {
-			yamlContent, err := generatePathvectorYAML()
-			if err != nil {
-				fmt.Printf("Error: Failed to generate pathvector.yml: %v\n", err)
-			} else {
-				if _, err := os.Stat(pathvectorFile); err == nil {
-					backupFile := pathvectorFile + ".bak"
-					os.Rename(pathvectorFile, backupFile)
-				}
-				if err := os.WriteFile(pathvectorFile, []byte(yamlContent), 0644); err != nil {
-					fmt.Printf("Error: Failed to write pathvector.yml: %v\n", err)
-				} else if err := saveBGPState(); err != nil {
-					fmt.Printf("Warning: Failed to save BGP state: %v\n", err)
-				}
-			}
-		}
-
-		if hasBGPPeersReady() {
-			pvCmd := exec.Command("bash", "-c", "pathvector generate 2>&1")
-			pvOutput, pvErr := pvCmd.CombinedOutput()
-			if pvErr != nil {
-				outputStr := string(pvOutput)
-				lines := strings.Split(outputStr, "\n")
-				var errorLines []string
-				for _, line := range lines {
-					if strings.Contains(line, "level=info") || strings.Contains(line, "level=debug") {
-						continue
-					}
-					if strings.TrimSpace(line) == "" {
-						continue
-					}
-					errorLines = append(errorLines, line)
-				}
-				if len(errorLines) > 0 {
-					fmt.Println("Warning: pathvector generate had issues:")
-					for _, errLine := range errorLines {
-						fmt.Printf("  %s\n", errLine)
-					}
-				}
-			}
-		}
-
 		warnAbsentInterfaceConfig()
 
 		writeCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg dump -o /etc/vpp/dataplane.yaml")
@@ -5857,7 +4703,6 @@ func executeFloofOS(line string) {
 
 		hasUnsavedChanges = false
 		resetHelpCache()
-		recordPathvectorDigest()
 		if configSession.Open() {
 			configSession.Committed(renderRunningConfig())
 		}
@@ -5967,27 +4812,19 @@ func executeFloofOS(line string) {
 			} else {
 				fmt.Println("Usage: set all logging <enable|disable>")
 			}
-		} else if args[1] == "bgp" {
-			if len(args) >= 3 && args[2] == "logging" {
-				if len(args) == 4 && args[3] == "enable" {
-					setLogBGPEnable()
-				} else if len(args) == 4 && args[3] == "disable" {
-					setLogBGPDisable()
-				} else {
-					fmt.Println("Usage: set bgp logging <enable|disable>")
-				}
-			} else {
-				handleBGPCommand(args)
-			}
 		} else if args[1] == "system" {
 			if len(args) == 4 && args[2] == "logging" && args[3] == "enable" {
 				setLogSystemEnable()
 			} else if len(args) == 4 && args[2] == "logging" && args[3] == "disable" {
 				setLogSystemDisable()
+			} else if len(args) == 5 && args[2] == "logging" && args[3] == "routing" && args[4] == "enable" {
+				setLogBGPEnable()
+			} else if len(args) == 5 && args[2] == "logging" && args[3] == "routing" && args[4] == "disable" {
+				setLogBGPDisable()
 			} else if len(args) >= 3 && args[2] != "logging" {
 				fmt.Printf("unknown input `%s?'\n", args[2])
 			} else {
-				fmt.Println("Usage: set system logging <enable|disable>")
+				fmt.Println("Usage: set system logging [routing] <enable|disable>")
 			}
 		} else if args[1] == "security" {
 			handleSecuritySetCommands(args[2:])
@@ -6077,21 +4914,12 @@ func executeFloofOS(line string) {
 			handleSecurityDeleteCommands(args[2:])
 		} else if len(args) >= 2 && args[1] == "service" {
 			handleServiceDeleteCommands(args[2:])
-		} else if len(args) >= 2 && args[1] == "bgp" {
-			handleBGPCommand(args)
 		} else if len(args) == 2 && args[1] == "hostname" {
 			setHostname(defaultHostname)
 		} else if len(args) >= 2 && args[1] == "system" {
 			handleSystemDeleteCommands(args[2:])
 		} else {
-			fmt.Println("Usage: delete user <username> | delete hostname | delete system ... | delete security ... | delete service ... | delete bgp ...")
-		}
-
-	case "edit":
-		if len(args) >= 3 && args[1] == "bgp" && args[2] == "raw" {
-			editBGPConfigRaw()
-		} else {
-			fmt.Println("Usage: edit bgp raw")
+			fmt.Println("Usage: delete user <username> | delete hostname | delete system ... | delete security ... | delete service ... | delete protocols ... | delete routing-options ...")
 		}
 
 	default:
@@ -6809,7 +5637,7 @@ func renderRunningConfig() []string {
 		}
 	}
 
-	return append(statements, readStaticRoutes()...)
+	return statements
 }
 
 func buildConfiguration() string {
@@ -6874,6 +5702,7 @@ func buildConfiguration() string {
 		}
 	}
 	systemEnabled := true
+	routingEnabled := true
 	if logData, err := os.ReadFile("/etc/floofctl/log.conf"); err == nil {
 		lines := strings.Split(string(logData), "\n")
 		for _, line := range lines {
@@ -6881,12 +5710,20 @@ func buildConfiguration() string {
 			if strings.HasPrefix(line, "LOGGING_SYSTEM_ENABLED=") {
 				systemEnabled = strings.TrimPrefix(line, "LOGGING_SYSTEM_ENABLED=") == "true"
 			}
+			if strings.HasPrefix(line, "LOGGING_BGP_ENABLED=") {
+				routingEnabled = strings.TrimPrefix(line, "LOGGING_BGP_ENABLED=") == "true"
+			}
 		}
 	}
 	if systemEnabled {
 		systemLines = append(systemLines, "set system logging enable")
 	} else {
 		systemLines = append(systemLines, "set system logging disable")
+	}
+	if routingEnabled {
+		systemLines = append(systemLines, "set system logging routing enable")
+	} else {
+		systemLines = append(systemLines, "set system logging routing disable")
 	}
 	if len(systemLines) > 0 {
 		for _, l := range systemLines {
@@ -6991,34 +5828,7 @@ func buildConfiguration() string {
 		}
 	}
 
-	if routes := readStaticRoutes(); len(routes) > 0 {
-		for _, route := range routes {
-			output.WriteString(route + "\n")
-		}
-		output.WriteString("!\n")
-	}
-
-	bgpEnabled := true
-	if logData, err := os.ReadFile("/etc/floofctl/log.conf"); err == nil {
-		lines := strings.Split(string(logData), "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "LOGGING_BGP_ENABLED=") {
-				bgpEnabled = strings.TrimPrefix(line, "LOGGING_BGP_ENABLED=") == "true"
-			}
-		}
-	}
-
-	bgpConfigStr := getBGPConfigForShowConfiguration()
-	if bgpConfigStr != "" {
-		output.WriteString(bgpConfigStr)
-	}
-	if bgpEnabled {
-		output.WriteString("set bgp logging enable\n")
-	} else {
-		output.WriteString("set bgp logging disable\n")
-	}
-	output.WriteString("!\n")
+	output.WriteString(routingRunningConfig())
 
 	securityLines := []string{}
 	firewallEnabled := false
@@ -7356,168 +6166,6 @@ func parseFirewallRulesForConfig(rulesetStr string) []string {
 	return rules
 }
 
-func editBGPConfigRaw() {
-	if !configSession.Open() {
-		configSession.Begin(renderRunningConfig())
-	}
-
-	scratch := filepath.Join(filepath.Dir(config.CandidateFile), "candidate-pathvector.yml")
-
-	yamlContent, err := renderCandidateBGPYAML()
-	if err != nil {
-		fmt.Printf("Error: Could not render BGP configuration: %v\n", err)
-		return
-	}
-
-	if err := os.MkdirAll(filepath.Dir(scratch), 0755); err != nil {
-		fmt.Printf("Error: Could not create scratch directory: %v\n", err)
-		return
-	}
-
-	if strings.TrimSpace(yamlContent) == "" {
-		yamlContent = bgpRawSkeleton
-	}
-
-	if err := os.WriteFile(scratch, []byte(yamlContent), 0600); err != nil {
-		fmt.Printf("Error: Could not write scratch file: %v\n", err)
-		return
-	}
-
-	cmd := exec.Command("micro", scratch)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		fmt.Printf("Error opening editor: %v\n", err)
-		return
-	}
-
-	edited, err := os.ReadFile(scratch)
-	if err != nil {
-		fmt.Printf("Error: Could not read scratch file: %v\n", err)
-		return
-	}
-
-	statements, err := bgpStatementsFromYAML(edited)
-	if err != nil {
-		fmt.Printf("Error: Could not parse edited configuration: %v\n", err)
-		fmt.Println("The candidate configuration was left unchanged")
-		return
-	}
-
-	var kept []string
-	for _, statement := range configSession.Candidate() {
-		if !strings.HasPrefix(statement, "set bgp ") {
-			kept = append(kept, statement)
-		}
-	}
-
-	configSession.Replace(append(kept, statements...))
-	hasUnsavedChanges = configSession.Count() > 0
-
-	if reparsed, renderErr := renderCandidateBGPYAML(); renderErr == nil {
-		if dropped := droppedYAMLKeys(edited, []byte(reparsed)); len(dropped) > 0 {
-			fmt.Println("warning: these settings are not modelled by floofctl and were dropped:")
-			for _, key := range dropped {
-				fmt.Printf("  %s\n", key)
-			}
-		}
-	}
-
-	fmt.Printf("%d pending changes, run 'commit' to apply\n", configSession.Count())
-}
-
-const bgpRawSkeleton = `# No BGP configuration yet. Paste or edit a pathvector configuration here.
-# Saving this file unchanged leaves the BGP section empty.
-#
-# asn: 65000
-# router-id: 10.0.0.1
-#
-# peers:
-#   transit-a:
-#     asn: 65001
-#     neighbors:
-#       - 192.0.2.1
-`
-
-func withScratchBGPConfig(run func() error) error {
-	saved := bgpConfig
-	savedFrozen := bgpStateFrozen
-
-	resetBGPConfig()
-	bgpStateFrozen = true
-
-	err := run()
-
-	bgpConfig = saved
-	bgpStateFrozen = savedFrozen
-	return err
-}
-
-func renderCandidateBGPYAML() (string, error) {
-	var rendered string
-
-	err := withScratchBGPConfig(func() error {
-		previous := applyingCommit
-		applyingCommit = true
-
-		captureOutput(func() {
-			for _, statement := range configSession.Candidate() {
-				if !strings.HasPrefix(statement, "set bgp ") {
-					continue
-				}
-				handleBGPCommand(strings.Fields(statement))
-			}
-		})
-
-		applyingCommit = previous
-
-		content, err := generatePathvectorYAML()
-		if err != nil {
-			return err
-		}
-
-		rendered = content
-		return nil
-	})
-
-	return rendered, err
-}
-
-func sortedKeys(entries map[string]*BGPPeer) []string {
-	names := make([]string, 0, len(entries))
-	for name := range entries {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-func bgpStatementsFromYAML(data []byte) ([]string, error) {
-	var statements []string
-
-	err := withScratchBGPConfig(func() error {
-		if err := parsePathvectorData(data); err != nil {
-			return err
-		}
-
-		statements = append(statements, getBGPConfigCommands()...)
-
-		for _, name := range sortedKeys(bgpConfig.Templates) {
-			statements = append(statements, getPolicyCommands(name, bgpConfig.Templates[name])...)
-		}
-
-		for _, name := range sortedKeys(bgpConfig.Peers) {
-			statements = append(statements, getPeerCommands(name, bgpConfig.Peers[name])...)
-		}
-
-		return nil
-	})
-
-	return statements, err
-}
-
 func isBIRDCommand(line string) bool {
 	birdCmds := []string{"protocols", "symbols", "route", "filter", "enable", "disable", "restart", "reload"}
 
@@ -7626,7 +6274,7 @@ func showBGPCommand(args []string) {
 
 	case "peer":
 		if len(args) < 2 {
-			fmt.Println("Usage: show bgp peer <name> [summary | advertised-routes | received-routes | rejected-routes]")
+			fmt.Println("Usage: show bgp peer <name> [summary | advertised-routes | received-routes | rejected-routes | effective]")
 			return
 		}
 		if len(args) == 2 {
@@ -7638,6 +6286,8 @@ func showBGPCommand(args []string) {
 			return
 		}
 		switch args[2] {
+		case "effective":
+			showBGPPeerEffective(args[1])
 		case "summary":
 			showBGPPeerDetail(args[1])
 		case "advertised-routes":
@@ -7829,7 +6479,7 @@ func pathvectorStatus() ([]bgpSession, string, bool) {
 	}
 
 	if message, failed := pathvectorFailure(raw); failed {
-		if !isBGPConfigured() {
+		if _, configured := runningRoutingConfig().GlobalValue("set protocols bgp asn <ASN>"); !configured {
 			return nil, "", true
 		}
 		fmt.Println("Error: pathvector could not read the BGP configuration")
@@ -7862,19 +6512,14 @@ func showBGPSummary() {
 
 	localAS := "-"
 	routerID := "-"
-	configured := 0
-	if bgpConfig == nil {
-		loadBGPState()
+	running := runningRoutingConfig()
+	if value, found := running.GlobalValue("set protocols bgp asn <ASN>"); found {
+		localAS = value
 	}
-	if bgpConfig != nil {
-		if bgpConfig.Global.ASN > 0 {
-			localAS = strconv.Itoa(bgpConfig.Global.ASN)
-		}
-		if bgpConfig.Global.RouterID != "" {
-			routerID = bgpConfig.Global.RouterID
-		}
-		configured = len(bgpConfig.Peers)
+	if value, found := running.GlobalValue("set routing-options router-id <IPv4>"); found {
+		routerID = value
 	}
+	configured := len(running.Peers)
 
 	var out strings.Builder
 	out.WriteString("\nBGP Summary\n\n")
@@ -9190,7 +7835,8 @@ var configFiles = []string{
 	"/etc/vpp/config/vppcfg.vpp",
 	"/etc/vpp/config/tail.vpp",
 	"/etc/vpp/dataplane.yaml",
-	staticRoutesFile,
+	routingStatementsFile,
+	ospfConfigFile,
 	"/etc/floofctl/users.json",
 	"/etc/floofctl/log.conf",
 	"/etc/hostname",
@@ -9275,12 +7921,9 @@ func handleIpRouteCommand(args []string) bool {
 		return true
 	}
 	action := args[2]
-	if applyingCommit && (action == "add" || action == "del") {
-		applyStaticRouteStatement(strings.Join(args, " "))
-		return true
-	}
 	if action == "add" {
 		fmt.Println("Note: this route stays in the VPP FIB only, the router's own traffic will not use it")
+		fmt.Println("      use 'set routing-options static route' to install it through BIRD")
 		executeVPP(args)
 		routeCmd := strings.Join(args, " ")
 		addTailCommand(routeCmd)
@@ -11022,7 +9665,7 @@ func restoreRollback(num int) {
 		return
 	}
 
-	staticRoutesChanged = true
+	routingRegenerate = true
 	resetHelpCache()
 	if configSession.Open() {
 		configSession.Committed(renderRunningConfig())
@@ -11042,7 +9685,7 @@ func restoreConfigFiles(sourcePath string) bool {
 		data, err := os.ReadFile(backupFile)
 		if err != nil {
 			if os.IsNotExist(err) {
-				if file == staticRoutesFile {
+				if file == routingStatementsFile || file == ospfConfigFile {
 					os.Remove(file)
 				}
 				continue

@@ -34,20 +34,25 @@ func helpPrefixes() []string {
 	return prefixes
 }
 
-func TestHelpNeverPanicsWithoutBGPState(t *testing.T) {
-	previous := bgpConfig
-	t.Cleanup(func() { bgpConfig = previous })
+func TestHelpNeverPanicsWithoutRoutingState(t *testing.T) {
+	newTestSession(t, nil)
 
 	extra := []string{
-		"delete bgp",
-		"delete bgp peer",
-		"delete bgp peer transit-a",
-		"delete bgp peer transit-a neighbor",
-		"delete bgp policy upstream",
-		"delete bgp system kernel",
-		"set bgp peer transit-a",
-		"set bgp policy upstream",
+		"delete protocols bgp",
+		"delete protocols bgp peer",
+		"delete protocols bgp peer transit-a",
+		"delete protocols bgp peer transit-a neighbor",
+		"delete protocols bgp peer-group upstream",
+		"delete routing-options kernel",
+		"set protocols bgp peer transit-a",
+		"set protocols bgp peer-group upstream",
+		"set protocols ospf area 0 interface ge-1-0",
 		"show bgp peer transit-a",
+		"show bgp peer transit-a effective",
+		"show ospf",
+		"show ospfv3 lsadb",
+		"show bfd",
+		"show running-config protocols",
 		"set security firewall rule web",
 		"set security fail2ban jail sshd",
 		"create user bob password secret",
@@ -55,8 +60,6 @@ func TestHelpNeverPanicsWithoutBGPState(t *testing.T) {
 	}
 
 	for _, prefix := range append(helpPrefixes(), extra...) {
-		bgpConfig = nil
-
 		func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
@@ -71,21 +74,20 @@ func TestHelpNeverPanicsWithoutBGPState(t *testing.T) {
 	}
 }
 
-func TestValidationNeverPanicsWithoutBGPState(t *testing.T) {
-	previous := bgpConfig
-	t.Cleanup(func() { bgpConfig = previous })
+func TestValidationNeverPanicsWithoutRoutingState(t *testing.T) {
+	newTestSession(t, nil)
 
 	for _, statement := range []string{
-		"set bgp peer transit-a remote-as 65000",
-		"delete bgp peer transit-a",
-		"delete bgp",
-		"set bgp",
+		"set protocols bgp peer transit-a remote-as 65000",
+		"delete protocols bgp peer transit-a",
+		"delete protocols bgp",
+		"set protocols bgp",
+		"set routing-options",
 		"set security firewall rule web protocol tcp port 80 action accept",
 		"create user bob password secret",
 		"set",
 		"delete",
 	} {
-		bgpConfig = nil
 		resetHelpCache()
 
 		func() {
@@ -101,8 +103,7 @@ func TestValidationNeverPanicsWithoutBGPState(t *testing.T) {
 }
 
 func TestHelpNeverPanicsOnMalformedInput(t *testing.T) {
-	previous := bgpConfig
-	t.Cleanup(func() { bgpConfig = previous })
+	newTestSession(t, nil)
 
 	suffixes := []string{"", " zzz", " 0", " <", " \"", " -1", " a b c d e", " 99999999999999999999"}
 
@@ -118,8 +119,6 @@ func TestHelpNeverPanicsOnMalformedInput(t *testing.T) {
 		}
 
 		for _, input := range inputs {
-			bgpConfig = nil
-
 			func() {
 				defer func() {
 					if recovered := recover(); recovered != nil {
@@ -137,8 +136,8 @@ func TestHelpNeverPanicsOnMalformedInput(t *testing.T) {
 
 func TestStagingNeverWipesTheCandidateOnBroadDeletes(t *testing.T) {
 	active := []string{
-		"set bgp asn 64512",
-		"set bgp peer transit-a remote-as 65000",
+		"set protocols bgp asn 64512",
+		"set protocols bgp peer transit-a remote-as 65000",
 		"set security firewall enable",
 		"set security firewall rule web protocol tcp port 80 action accept",
 		"set service ssh port 22",
@@ -146,13 +145,11 @@ func TestStagingNeverWipesTheCandidateOnBroadDeletes(t *testing.T) {
 	}
 
 	for _, statement := range []string{
-		"delete bgp",
 		"delete user",
 		"delete security",
 		"delete security firewall",
 		"delete service",
 		"delete service ssh",
-		"delete bgp peer",
 	} {
 		newTestSession(t, active)
 		resetHelpCache()
@@ -176,13 +173,14 @@ func TestStagingNeverWipesTheCandidateOnBroadDeletes(t *testing.T) {
 func TestStagingNeverPanicsOnMalformedStatements(t *testing.T) {
 	for _, statement := range []string{
 		"set", "delete", "create", "set ", "delete  ",
-		"set bgp peer", "set bgp peer \"", "delete bgp peer \"\"",
+		"set protocols bgp peer", "set protocols bgp peer \"", "delete protocols bgp peer \"\"",
 		`create user`, `create user bob`, `create user bob password`,
 		"set security firewall rule", "set security firewall rule \"\"",
-		"set bgp asn notanumber", "set service ssh port -1",
-		"set bgp peer a b c d e f g h",
+		"set protocols bgp asn notanumber", "set service ssh port -1",
+		"set protocols bgp peer a b c d e f g h", "delete protocols", "set protocols ospf area",
+		`set protocols bgp peer a hook pre-export "x \"`, "delete routing-options static route 300.0.0.0/8",
 	} {
-		newTestSession(t, []string{"set bgp asn 64512"})
+		newTestSession(t, []string{"set protocols bgp asn 64512"})
 		resetHelpCache()
 
 		func() {
@@ -199,8 +197,9 @@ func TestStagingNeverPanicsOnMalformedStatements(t *testing.T) {
 
 func TestRootHelpListsEveryFloofOSNounFromTheTree(t *testing.T) {
 	nouns := []string{
-		"all", "backups", "bgp", "hostname", "resource", "running-config",
-		"security", "service", "system", "traffic", "user", "users", "wireguard",
+		"all", "backups", "bgp", "bfd", "hostname", "ospf", "ospfv3", "protocols", "resource",
+		"routing-options", "running-config", "security", "service", "system", "traffic", "user",
+		"users", "wireguard",
 	}
 
 	previousMode := currentMode
@@ -241,7 +240,7 @@ func TestOperationalModeHidesConfigurationGrammar(t *testing.T) {
 	t.Cleanup(func() { currentMode = previous })
 	currentMode = OperationalMode
 
-	for _, verb := range []string{"set", "delete", "create", "commit", "rollback", "backup", "edit"} {
+	for _, verb := range []string{"set", "delete", "create", "commit", "rollback", "backup"} {
 		suppressPager = true
 		output := captureOutput(func() { showHelp(verb + " ?") })
 		suppressPager = false

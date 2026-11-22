@@ -27,9 +27,7 @@ func fakePathvector(t *testing.T, script string) {
 }
 
 func TestShowBGPSummaryPrintsHeaderWhenNotConfigured(t *testing.T) {
-	previous := bgpConfig
-	t.Cleanup(func() { bgpConfig = previous })
-	bgpConfig = &BGPConfig{}
+	useTestRoutingFiles(t, t.TempDir())
 
 	fakePathvector(t, "echo 'time=\"2026-11-03T00:00:00Z\" level=fatal msg=\"ASN not defined\"'\nexit 1\n")
 
@@ -48,11 +46,13 @@ func TestShowBGPSummaryPrintsHeaderWhenNotConfigured(t *testing.T) {
 }
 
 func TestShowBGPSummaryPrintsHeaderWithoutSessions(t *testing.T) {
-	previous := bgpConfig
-	t.Cleanup(func() { bgpConfig = previous })
-	bgpConfig = &BGPConfig{}
-	bgpConfig.Global.ASN = 65000
-	bgpConfig.Global.RouterID = "192.0.2.1"
+	useTestRoutingFiles(t, t.TempDir())
+	if err := writeRoutingStatements([]string{
+		"set routing-options router-id 192.0.2.1",
+		"set protocols bgp asn 65000",
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	fakePathvector(t, "exit 0\n")
 

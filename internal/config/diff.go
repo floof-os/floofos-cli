@@ -140,9 +140,6 @@ func Remove(statements []string, deleteStatement string) []string {
 
 	target := strings.Join(tokens[1:], " ")
 	prefixes := []string{"set " + target, "create " + target}
-	if isRouteDelete(tokens) {
-		prefixes = []string{"ip route add " + strings.Join(tokens[3:], " ")}
-	}
 
 	kept := make([]string, 0, len(statements))
 	for _, existing := range statements {
@@ -154,10 +151,6 @@ func Remove(statements []string, deleteStatement string) []string {
 	}
 
 	return kept
-}
-
-func isRouteDelete(tokens []string) bool {
-	return len(tokens) >= 4 && tokens[0] == "ip" && tokens[1] == "route" && tokens[2] == "del"
 }
 
 func matchesAnyPrefix(statement string, prefixes []string) bool {

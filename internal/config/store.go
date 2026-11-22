@@ -76,7 +76,7 @@ func (s *Session) Stage(statement string) {
 		return
 	}
 
-	if tokens[0] == "delete" || isRouteDelete(tokens) {
+	if tokens[0] == "delete" {
 		s.candidate = Remove(s.candidate, statement)
 	} else {
 		s.candidate = Apply(s.candidate, statement)

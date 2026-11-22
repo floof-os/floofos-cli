@@ -115,8 +115,8 @@ func TestVPPDeleteFormReportsUnknownSettings(t *testing.T) {
 }
 
 func TestDeleteFormForRoutesFloofOSAndVPPSeparately(t *testing.T) {
-	floofos, supported := deleteFormFor("set bgp router-id 10.0.0.1")
-	if !supported || floofos != "delete bgp router-id" {
+	floofos, supported := deleteFormFor("set routing-options router-id 10.0.0.1")
+	if !supported || floofos != "delete routing-options router-id" {
 		t.Fatalf("FloofOS statement = %q supported=%v", floofos, supported)
 	}
 
@@ -150,18 +150,19 @@ func TestOrderedStatementsSurfacesUnsupportedRemovals(t *testing.T) {
 }
 
 func TestBGPSubHelpReachesCarriageReturn(t *testing.T) {
-	previousMode := currentMode
-	t.Cleanup(func() { currentMode = previousMode })
-	currentMode = ConfigurationMode
+	newTestSession(t, nil)
 	resetHelpCache()
 
 	complete := []string{
-		"set bgp peer TRANSIT route prepends 3",
-		"set bgp peer TRANSIT route local-pref 200",
-		"set bgp peer TRANSIT session passive disable",
-		"set bgp peer TRANSIT session password \"secret\"",
-		"set bgp peer TRANSIT limit import-limit4 1000",
-		"set bgp peer TRANSIT route as-prefs 65000 150",
+		"set protocols bgp peer TRANSIT export prepend 3",
+		"set protocols bgp peer TRANSIT import local-pref 200",
+		"set protocols bgp peer TRANSIT session passive disable",
+		"set protocols bgp peer TRANSIT session password \"secret\"",
+		"set protocols bgp peer TRANSIT import limit ipv4 1000",
+		"set protocols bgp peer TRANSIT import as-pref 65000 150",
+		"set protocols bgp peer TRANSIT import only-receive 10.0.0.0/8",
+		"set protocols bgp peer TRANSIT import only-receive 10.0.0.0/8 upto /24",
+		"set protocols ospf area 0 interface ge-1-0",
 	}
 
 	for _, prefix := range complete {
@@ -175,8 +176,10 @@ func TestBGPSubHelpReachesCarriageReturn(t *testing.T) {
 	}
 
 	stillNeedsAValue := []string{
-		"set bgp peer TRANSIT route prepends",
-		"set bgp peer TRANSIT route as-prefs 65000",
+		"set protocols bgp peer TRANSIT export prepend",
+		"set protocols bgp peer TRANSIT import as-pref 65000",
+		"set protocols bgp peer TRANSIT import only-receive 10.0.0.0/8 upto",
+		"set protocols ospf area 0",
 	}
 
 	for _, prefix := range stillNeedsAValue {
@@ -190,14 +193,12 @@ func TestBGPSubHelpReachesCarriageReturn(t *testing.T) {
 	}
 }
 
-func TestBGPRouteHelpHasNoDuplicateOptions(t *testing.T) {
-	previousMode := currentMode
-	t.Cleanup(func() { currentMode = previousMode })
-	currentMode = ConfigurationMode
+func TestBGPImportHelpHasNoDuplicateOptions(t *testing.T) {
+	newTestSession(t, nil)
 	resetHelpCache()
 
 	suppressPager = true
-	output := captureOutput(func() { showHelp("set bgp peer TRANSIT route ?") })
+	output := captureOutput(func() { showHelp("set protocols bgp peer TRANSIT import ?") })
 	suppressPager = false
 
 	seen := map[string]int{}
@@ -211,12 +212,12 @@ func TestBGPRouteHelpHasNoDuplicateOptions(t *testing.T) {
 
 	for option, count := range seen {
 		if count > 1 {
-			t.Errorf("%q appears %d times in the route help", option, count)
+			t.Errorf("%q appears %d times in the import help", option, count)
 		}
 	}
 
-	if len(seen) == 0 {
-		t.Fatalf("the route help listing looks empty:\n%s", output)
+	if len(seen) < 20 {
+		t.Fatalf("the import help listing looks too short:\n%s", output)
 	}
 }
 
@@ -226,7 +227,11 @@ func TestHelpColumnsAreAligned(t *testing.T) {
 	currentMode = ConfigurationMode
 	resetHelpCache()
 
-	for _, prefix := range []string{"set bgp peer TRANSIT", "set bgp peer TRANSIT session"} {
+	for _, prefix := range []string{
+		"set protocols bgp", "set protocols bgp peer TRANSIT", "set protocols bgp peer TRANSIT session",
+		"set protocols bgp peer TRANSIT import", "set protocols bgp peer TRANSIT capability",
+		"set protocols ospf area 0 interface ge-1-0", "set routing-options",
+	} {
 		suppressPager = true
 		output := captureOutput(func() { showHelp(prefix + " ?") })
 		suppressPager = false

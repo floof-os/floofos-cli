@@ -11,10 +11,7 @@ package config
 
 import "strings"
 
-const (
-	valuesOneOrMore  = -1
-	valuesZeroOrMore = -2
-)
+const valuesOneOrMore = -1
 
 type rule struct {
 	pattern []string
@@ -29,6 +26,11 @@ func Tokenize(statement string) []string {
 
 	for position := 0; position < len(statement); position++ {
 		char := statement[position]
+
+		if char == '\\' && quoted {
+			position++
+			continue
+		}
 
 		if char == '"' {
 			quoted = !quoted
@@ -122,8 +124,6 @@ func (r rule) matches(tokens []string) bool {
 	switch r.values {
 	case valuesOneOrMore:
 		return trailing >= 1
-	case valuesZeroOrMore:
-		return true
 	default:
 		return trailing == r.values
 	}
