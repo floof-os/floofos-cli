@@ -34,6 +34,9 @@ var (
 	prefixSuffix     = regexp.MustCompile(`^\{(\d+),(\d+)\}$`)
 	lengthPattern    = regexp.MustCompile(`^/?(\d+)$`)
 	lengthRange      = regexp.MustCompile(`^/?(\d+)-/?(\d+)$`)
+	interfacePattern = regexp.MustCompile(`^[A-Za-z0-9_./:@-]{1,64}$`)
+	ratePattern      = regexp.MustCompile(`^[1-9][0-9]{0,6}/(second|minute|hour)$`)
+	TCPFlagNames     = []string{"fin", "syn", "rst", "psh", "ack", "urg", "ece", "cwr"}
 )
 
 const maxUint32 = 4294967295
@@ -77,7 +80,7 @@ func checkPlaceholder(node *Node, raw string) (string, error) {
 
 	switch node.Token.Text {
 	case "NAME":
-		if parent == "mrt" {
+		if parent == "mrt" || parent == "station" {
 			return matchPattern(raw, mrtNamePattern, "letters, digits and _ only")
 		}
 		return matchPattern(raw, peerNamePattern, "1-32 letters, digits, _ or -")
@@ -140,6 +143,26 @@ func checkPlaceholder(node *Node, raw string) (string, error) {
 		return checkNumber(raw, 0, 255)
 	case "PORT":
 		return checkNumber(raw, 1, 65535)
+	case "ADDRESS":
+		return checkAddressOrPrefix(raw)
+	case "PREFIX-LIST", "FILTER":
+		return matchPattern(raw, peerNamePattern, "1-32 letters, digits, _ or -")
+	case "IP-PROTOCOL":
+		if _, err := checkNumber(raw, 0, 255); err == nil {
+			return raw, nil
+		}
+		if node.Leaf != nil && contains(splitChoices(node.Leaf.Row.Values), raw) {
+			return raw, nil
+		}
+		return "", errors.New("expected a protocol name such as tcp or a number 0-255")
+	case "PORT-RANGE":
+		return checkPortRange(raw)
+	case "RATE":
+		return matchPattern(raw, ratePattern, "expected a rate such as 10/second, 100/minute or 1000/hour")
+	case "TCP-FLAGS":
+		return checkTCPFlags(raw)
+	case "INTERFACE":
+		return matchPattern(raw, interfacePattern, "expected a VPP interface name")
 	case "LOCAL-PREF":
 		return checkNumber(raw, 0, maxUint32)
 	case "INT", "SECONDS", "MS", "MIN", "MAX":
@@ -333,6 +356,63 @@ func checkPrefix(raw string, family int) (string, error) {
 		return "", errors.New(familyName(family, "prefix"))
 	}
 	return prefix.String(), nil
+}
+
+func checkAddressOrPrefix(raw string) (string, error) {
+	if address, err := netip.ParseAddr(raw); err == nil && address.Zone() == "" && !address.Is4In6() {
+		return address.String(), nil
+	}
+	prefix, err := netip.ParsePrefix(raw)
+	if err != nil || prefix.Addr().Is4In6() {
+		return "", errors.New("expected an IP address or a prefix such as 192.0.2.0/24")
+	}
+	if prefix != prefix.Masked() {
+		return "", fmt.Errorf("host bits are set, use %s", prefix.Masked())
+	}
+	if prefix.IsSingleIP() {
+		return prefix.Addr().String(), nil
+	}
+	return prefix.String(), nil
+}
+
+func checkPortRange(raw string) (string, error) {
+	message := errors.New("expected a port 1-65535 or a range such as 1024-65535")
+	low, high, ranged := strings.Cut(raw, "-")
+	first, err := checkNumber(low, 1, 65535)
+	if err != nil {
+		return "", message
+	}
+	if !ranged {
+		return first, nil
+	}
+	last, err := checkNumber(high, 1, 65535)
+	if err != nil {
+		return "", message
+	}
+	start, _ := strconv.Atoi(first)
+	end, _ := strconv.Atoi(last)
+	if start > end {
+		return "", errors.New("the range start is above its end")
+	}
+	if start == end {
+		return first, nil
+	}
+	return first + "-" + last, nil
+}
+
+func checkTCPFlags(raw string) (string, error) {
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		name := strings.TrimPrefix(part, "!")
+		if !contains(TCPFlagNames, name) {
+			return "", fmt.Errorf("unknown TCP flag `%s', expected %s, ! in front for a flag that must be clear", part, strings.Join(TCPFlagNames, ", "))
+		}
+		if seen[name] {
+			return "", fmt.Errorf("flag %s is listed twice", name)
+		}
+		seen[name] = true
+	}
+	return raw, nil
 }
 
 func familyName(family int, what string) string {

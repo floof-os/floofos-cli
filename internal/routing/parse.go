@@ -49,10 +49,22 @@ func IsRoutingStatement(statement string) bool {
 	return IsRouting(config.Tokenize(statement))
 }
 
+func IsFirewall(tokens []string) bool {
+	return len(tokens) >= 2 && (tokens[0] == "set" || tokens[0] == "delete") && tokens[1] == "firewall"
+}
+
+func IsFirewallStatement(statement string) bool {
+	return IsFirewall(config.Tokenize(statement))
+}
+
+func IsGrammar(tokens []string) bool {
+	return IsRouting(tokens) || IsFirewall(tokens)
+}
+
 func Parse(statement string) (*Statement, error) {
 	tokens := config.Tokenize(statement)
-	if !IsRouting(tokens) {
-		return nil, &Error{"not a routing statement"}
+	if !IsGrammar(tokens) {
+		return nil, &Error{"not a routing or firewall statement"}
 	}
 
 	node, canonical, err := walk(tokens[1:])
@@ -106,7 +118,16 @@ func walk(tokens []string) (*Node, []string, error) {
 	for _, raw := range tokens {
 		child, err := node.match(raw)
 		if err != nil {
-			return nil, nil, err
+			exact := node.keywordChild("exact")
+			if exact == nil {
+				return nil, nil, err
+			}
+			next, nextErr := exact.match(raw)
+			if nextErr != nil {
+				return nil, nil, err
+			}
+			canonical = append(canonical, "exact")
+			child = next
 		}
 
 		value, err := checkToken(child, raw)
@@ -188,10 +209,30 @@ func (s *Statement) decode() {
 	}
 }
 
-func (s *Statement) checkContext() error {
+func (s *Statement) prefixMatch() (string, []string) {
 	if s.Leaf.Match {
-		if err := checkMatch(s.Values[0], s.Match); err != nil {
-			return &Error{fmt.Sprintf("invalid value `%s?': %v", strings.Join(s.Match, " "), err)}
+		return s.Values[0], s.Match
+	}
+	for index, token := range s.Leaf.Path {
+		if token.Kind != Param || token.Text != "CIDR" || index+1 >= len(s.Leaf.Path) {
+			continue
+		}
+		next := s.Leaf.Path[index+1]
+		switch {
+		case next.Kind != Keyword:
+		case next.Text == "upto" || next.Text == "prefix-length-range":
+			return s.Tokens[index], s.Tokens[index+1 : index+3]
+		case next.Text == "exact" || next.Text == "orlonger" || next.Text == "longer":
+			return s.Tokens[index], s.Tokens[index+1 : index+2]
+		}
+	}
+	return "", nil
+}
+
+func (s *Statement) checkContext() error {
+	if cidr, match := s.prefixMatch(); len(match) > 0 {
+		if err := checkMatch(cidr, match); err != nil {
+			return &Error{fmt.Sprintf("invalid value `%s?': %v", strings.Join(match, " "), err)}
 		}
 	}
 

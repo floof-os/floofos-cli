@@ -11,6 +11,7 @@ package routing
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -51,7 +52,7 @@ func Render(c *Config) (*Rendered, error) {
 		if row.Level != "BGP-GLOBAL" || row.Key == "asn" || row.Key == "prefixes" || strings.HasPrefix(row.Key, "optimizer.") {
 			continue
 		}
-		if len(c.globalRow(row)) == 0 && !hasPeers && (row.Key == "rpki-enable" || row.Key == "default-route") {
+		if len(c.globalRow(row)) == 0 && (row.Key == "default-route" || !hasPeers && row.Key == "rpki-enable") {
 			root.set(row.Key, boolNode(false))
 			continue
 		}
@@ -334,7 +335,7 @@ func isHook(row *Row) bool {
 
 func perPeerKey(row *Row) bool {
 	switch row.Key {
-	case "session-global", "pre-import-filter", "pre-export", "prefixes", "filter-never-via-route-servers":
+	case "session-global", "pre-import-filter", "pre-import-accept", "pre-export", "prefixes", "filter-never-via-route-servers":
 		return true
 	}
 	return false
@@ -369,6 +370,27 @@ func (c *Config) renderTemplate(name string) *yaml.Node {
 	return node
 }
 
+func (c *Config) localPrependPath(peer string) *yaml.Node {
+	local := c.EffectiveRow(peer, localASRow)
+	prepends := c.EffectiveRow(peer, prependsRow)
+	if len(local.Statements) == 0 || len(prepends.Statements) == 0 {
+		return nil
+	}
+	count, _ := strconv.Atoi(lastValue(prepends.Statements))
+	if count == 0 {
+		return nil
+	}
+
+	path := &yaml.Node{Kind: yaml.SequenceNode}
+	for index := 0; index < count; index++ {
+		path.Content = append(path.Content, intNode(lastValue(local.Statements)))
+	}
+	for _, statement := range c.EffectiveRow(peer, prependPathRow).Statements {
+		path.Content = append(path.Content, intNode(statement.Values[0]))
+	}
+	return path
+}
+
 func (c *Config) renderPeer(name string) *yaml.Node {
 	node := &yaml.Node{Kind: yaml.MappingNode}
 	target := mapping{node}
@@ -383,6 +405,10 @@ func (c *Config) renderPeer(name string) *yaml.Node {
 		case row.Key == "pre-import-filter":
 			if text := c.preImportFilter(name); text != "" {
 				target.set("pre-import-filter", literalNode(text))
+			}
+		case row.Key == "pre-import-accept":
+			if text := c.preImportAccept(name); text != "" {
+				target.set("pre-import-accept", literalNode(text))
 			}
 		case row.Key == "pre-export":
 			if text := c.preExport(name); text != "" {
@@ -404,6 +430,14 @@ func (c *Config) renderPeer(name string) *yaml.Node {
 				target.set(row.Key, boolNode(true))
 			case source.Origin == "peer":
 				target.set(row.Key, boolNode(false))
+			}
+		case row.Key == "remove-private-asns" && c.earlyPrivateRemoval(name):
+			target.set(row.Key, boolNode(false))
+		case (row.Key == "prepends" || row.Key == "prepend-path") && c.localPrependPath(name) != nil:
+			if row.Key == "prepends" {
+				target.set(row.Key, intNode("0"))
+			} else {
+				target.set(row.Key, c.localPrependPath(name))
 			}
 		case isGenerated(row):
 		default:

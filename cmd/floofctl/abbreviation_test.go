@@ -123,15 +123,15 @@ func TestAbbreviatedPasswordsAreStillRedactedInTheAuditLog(t *testing.T) {
 	t.Cleanup(resetHelpCache)
 
 	for _, input := range []string{
-		"cr us bob pa s3cret",
+		"se sys logi us bob pa s3cret",
 		"se pro bgp pe sweep ses passw s3cret",
 	} {
 		expanded, _ := expandCommand(input)
 		if !strings.Contains(expanded, " password s3cret") {
 			t.Errorf("expandCommand(%q) = %q", input, expanded)
 		}
-		if strings.Contains(redactPassword(expanded), "s3cret") {
-			t.Errorf("%q leaks the password as %q", input, redactPassword(expanded))
+		if strings.Contains(redactSecrets(expanded), "s3cret") {
+			t.Errorf("%q leaks the password as %q", input, redactSecrets(expanded))
 		}
 	}
 

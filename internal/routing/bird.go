@@ -18,18 +18,32 @@ import (
 )
 
 var (
-	tcpAORows       = rowsByPrefix("set protocols bgp <SCOPE> session tcp-ao key ")
-	bfdTimerRows    = rowsByPrefix("set protocols bgp <SCOPE> session bfd-timers ")
-	actionRows      = rowsByPrefix("set protocols bgp <SCOPE> export action-community ")
-	passwordRow     = rowByCommand(`set protocols bgp <SCOPE> session password "<TEXT>"`)
-	authRow         = rowByCommand("set protocols bgp <SCOPE> session authentication <none|md5|ao>")
-	irrRow          = rowByCommand("set protocols bgp <SCOPE> import filter irr <enable|disable>")
-	onlyReceiveRow  = rowByCommand("set protocols bgp <SCOPE> import only-receive <CIDR> [<MATCH>]")
-	dontReceiveRow  = rowByCommand("set protocols bgp <SCOPE> import dont-receive <CIDR> [<MATCH>]")
-	onlyAnnounceRow = rowByCommand("set protocols bgp <SCOPE> export only-announce <CIDR> [<MATCH>]")
-	dontAnnounceRow = rowByCommand("set protocols bgp <SCOPE> export dont-announce <CIDR> [<MATCH>]")
-	hookRows        = map[string]*Row{}
+	tcpAORows           = rowsByPrefix("set protocols bgp <SCOPE> session tcp-ao key ")
+	bfdTimerRows        = rowsByPrefix("set protocols bgp <SCOPE> session bfd-timers ")
+	actionRows          = rowsByPrefix("set protocols bgp <SCOPE> export action-community ")
+	passwordRow         = rowByCommand(`set protocols bgp <SCOPE> session password "<TEXT>"`)
+	authRow             = rowByCommand("set protocols bgp <SCOPE> session authentication <none|md5|ao>")
+	irrRow              = rowByCommand("set protocols bgp <SCOPE> import filter irr <enable|disable>")
+	onlyReceiveRow      = rowByCommand("set protocols bgp <SCOPE> import only-receive <CIDR> [<MATCH>]")
+	dontReceiveRow      = rowByCommand("set protocols bgp <SCOPE> import dont-receive <CIDR> [<MATCH>]")
+	onlyAnnounceRow     = rowByCommand("set protocols bgp <SCOPE> export only-announce <CIDR> [<MATCH>]")
+	dontAnnounceRow     = rowByCommand("set protocols bgp <SCOPE> export dont-announce <CIDR> [<MATCH>]")
+	announcePrependRow  = rowByCommand("set protocols bgp <SCOPE> export only-announce <CIDR> [<MATCH>] prepend <1-10>")
+	announceMEDRow      = rowByCommand("set protocols bgp <SCOPE> export only-announce <CIDR> [<MATCH>] med <INT>")
+	receivePrefRow      = rowByCommand("set protocols bgp <SCOPE> import only-receive <CIDR> [<MATCH>] local-pref <INT>")
+	dontReceiveTagRow   = rowByCommand("set protocols bgp <SCOPE> import dont-receive community <COMMUNITY>")
+	dontReceivePathRow  = rowByCommand("set protocols bgp <SCOPE> import dont-receive as-path <ASN>")
+	dontAnnouncePathRow = rowByCommand("set protocols bgp <SCOPE> export dont-announce as-path <ASN>")
+	exportRemoveRow     = rowByCommand("set protocols bgp <SCOPE> export community remove <COMMUNITY>")
+	exportPurgeRow      = rowByCommand("set protocols bgp <SCOPE> export community remove-all <INT>")
+	localASRow          = rowByCommand("set protocols bgp <SCOPE> session local-as <ASN>")
+	prependsRow         = rowByCommand("set protocols bgp <SCOPE> export prepend <INT>")
+	prependPathRow      = rowByCommand("set protocols bgp <SCOPE> export prepend-as <ASN>")
+	importTableRow      = rowByCommand("set protocols bgp <SCOPE> import table <enable|disable>")
+	hookRows            = map[string]*Row{}
 )
+
+var SystemDescription = "FloofOS"
 
 func init() {
 	for _, row := range grammar.Rows {
@@ -304,10 +318,93 @@ type prefixEntry struct {
 func prefixEntries(statements []*Statement) []prefixEntry {
 	var entries []prefixEntry
 	for _, statement := range statements {
-		cidr, _ := netip.ParsePrefix(statement.Values[0])
-		entries = append(entries, prefixEntry{cidr: cidr, match: statement.Match})
+		raw, match := statement.prefixMatch()
+		cidr, _ := netip.ParsePrefix(raw)
+		entries = append(entries, prefixEntry{cidr: cidr, match: match})
 	}
 	return entries
+}
+
+func (c *Config) listEntries(peer string, rows ...*Row) []prefixEntry {
+	var entries []prefixEntry
+	seen := map[string]bool{}
+	for _, row := range rows {
+		for _, entry := range prefixEntries(c.EffectiveRow(peer, row).Statements) {
+			if !seen[entry.pattern()] {
+				seen[entry.pattern()] = true
+				entries = append(entries, entry)
+			}
+		}
+	}
+	return entries
+}
+
+func (c *Config) announceEntries(peer string) []prefixEntry {
+	return c.listEntries(peer, onlyAnnounceRow, announcePrependRow, announceMEDRow)
+}
+
+func (c *Config) receiveEntries(peer string) []prefixEntry {
+	return c.listEntries(peer, onlyReceiveRow, receivePrefRow)
+}
+
+func (c *Config) prefixActionLines(peer string, row *Row, action func(value string) string) []string {
+	type item struct {
+		entry prefixEntry
+		value string
+	}
+	var items []item
+	for _, statement := range c.EffectiveRow(peer, row).Statements {
+		items = append(items, item{prefixEntries([]*Statement{statement})[0], statement.Values[0]})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if left, right := items[i].entry.cidr.Bits(), items[j].entry.cidr.Bits(); left != right {
+			return left > right
+		}
+		return items[i].entry.match[0] == "exact" && items[j].entry.match[0] != "exact"
+	})
+
+	var lines []string
+	for index, entry := range items {
+		keyword := "if"
+		if index > 0 {
+			keyword = "else if"
+		}
+		lines = append(lines, fmt.Sprintf("%s net.type = %s && net ~ [ %s ] then %s", keyword,
+			netType(entry.entry.cidr.Addr().Is4()), entry.entry.pattern(), action(entry.value)))
+	}
+	return lines
+}
+
+func (c *Config) prependLines(peer string) []string {
+	prepend := "bgp_path.prepend(" + c.prependAS(peer) + ");"
+	return c.prefixActionLines(peer, announcePrependRow, func(value string) string {
+		count, _ := strconv.Atoi(value)
+		return "{ " + strings.Repeat(prepend+" ", count) + "}"
+	})
+}
+
+func communityRejectLines(statements []*Statement, action string) []string {
+	var lines []string
+	for _, statement := range statements {
+		parts := strings.Split(statement.Values[0], ":")
+		attribute := "bgp_community"
+		if len(parts) == 3 {
+			attribute = "bgp_large_community"
+		}
+		lines = append(lines, fmt.Sprintf("if (%s) ~ %s then %s;", strings.Join(parts, ", "), attribute, action))
+	}
+	return lines
+}
+
+func pathRejectLines(statements []*Statement, action string) []string {
+	if len(statements) == 0 {
+		return nil
+	}
+	var asns []string
+	for _, statement := range statements {
+		asns = append(asns, statement.Values[0])
+	}
+	return []string{fmt.Sprintf("if bgp_path ~ [ %s ] then %s;", strings.Join(asns, ", "), action)}
 }
 
 func (e prefixEntry) pattern() string {
@@ -382,7 +479,7 @@ func (c *Config) irrPrefixes(peer string) []string {
 		return nil
 	}
 	var prefixes []string
-	for _, entry := range prefixEntries(c.EffectiveRow(peer, onlyReceiveRow).Statements) {
+	for _, entry := range c.receiveEntries(peer) {
 		prefixes = append(prefixes, entry.cidr.String())
 	}
 	return prefixes
@@ -390,17 +487,88 @@ func (c *Config) irrPrefixes(peer string) []string {
 
 func (c *Config) preImportFilter(peer string) string {
 	lines := denyLines(prefixEntries(c.EffectiveRow(peer, dontReceiveRow).Statements), `_reject("dont-receive")`)
+	lines = append(lines, communityRejectLines(c.EffectiveRow(peer, dontReceiveTagRow).Statements, `_reject("dont-receive community")`)...)
+	lines = append(lines, pathRejectLines(c.EffectiveRow(peer, dontReceivePathRow).Statements, `_reject("dont-receive as-path")`)...)
 	if !c.irrEnabled(peer) {
-		lines = append(lines, allowLines(prefixEntries(c.EffectiveRow(peer, onlyReceiveRow).Statements), `_reject("only-receive")`)...)
+		lines = append(lines, allowLines(c.receiveEntries(peer), `_reject("only-receive")`)...)
 	}
 	return joinWithHook(lines, c.effectiveHook(peer, "pre-import-filter"))
 }
 
+func (c *Config) preImportAccept(peer string) string {
+	lines := c.prefixActionLines(peer, receivePrefRow, func(value string) string {
+		return "bgp_local_pref = " + value + ";"
+	})
+	return joinWithHook(lines, c.effectiveHook(peer, "pre-import-accept"))
+}
+
 func (c *Config) preExport(peer string) string {
 	lines := denyLines(prefixEntries(c.EffectiveRow(peer, dontAnnounceRow).Statements), "reject")
-	lines = append(lines, allowLines(prefixEntries(c.EffectiveRow(peer, onlyAnnounceRow).Statements), "reject")...)
+	lines = append(lines, pathRejectLines(c.EffectiveRow(peer, dontAnnouncePathRow).Statements, "reject")...)
+	lines = append(lines, allowLines(c.announceEntries(peer), "reject")...)
+	if c.earlyPrivateRemoval(peer) {
+		lines = append(lines, "remove_private_asns();")
+	}
 	lines = append(lines, c.actionCommunityLines(peer)...)
+	lines = append(lines, c.exportRemovalLines(peer)...)
+	lines = append(lines, c.prependLines(peer)...)
+	lines = append(lines, c.prefixActionLines(peer, announceMEDRow, func(value string) string {
+		return "bgp_med = " + value + ";"
+	})...)
 	return joinWithHook(lines, c.effectiveHook(peer, "pre-export"))
+}
+
+func (c *Config) earlyPrivateRemoval(peer string) bool {
+	prepends := len(c.EffectiveRow(peer, announcePrependRow).Statements) > 0
+	for _, statement := range c.Effective(peer, actionRows).Statements {
+		if strings.HasSuffix(statement.Leaf.Row.Command, " prepend <1-10>") {
+			prepends = true
+		}
+	}
+	if !prepends || !c.flag(peer, "set protocols bgp <SCOPE> export remove-private-as <enable|disable>", true) {
+		return false
+	}
+
+	prepended := c.prependAS(peer)
+	if prepended == "ASN" {
+		prepended, _ = c.GlobalValue("set protocols bgp asn <ASN>")
+	}
+	return privateASN(prepended)
+}
+
+func (c *Config) exportRemovalLines(peer string) []string {
+	var standard, large []string
+	for _, statement := range c.EffectiveRow(peer, exportRemoveRow).Statements {
+		parts := strings.Split(statement.Values[0], ":")
+		if len(parts) == 3 {
+			large = append(large, "("+strings.Join(parts, ", ")+")")
+		} else {
+			standard = append(standard, "("+strings.Join(parts, ", ")+")")
+		}
+	}
+	if source := c.EffectiveRow(peer, exportPurgeRow); len(source.Statements) > 0 {
+		value := lastValue(source.Statements)
+		if number, _ := strconv.ParseUint(value, 10, 32); number < 65535 {
+			standard = append(standard, "("+value+", *)")
+		}
+		large = append(large, "("+value+", *, *)")
+	}
+
+	var lines []string
+	if len(standard) > 0 {
+		lines = append(lines, "bgp_community.delete([ "+strings.Join(standard, ", ")+" ]);")
+	}
+	if len(large) > 0 {
+		lines = append(lines, "bgp_large_community.delete([ "+strings.Join(large, ", ")+" ]);")
+	}
+	return lines
+}
+
+func (c *Config) prependAS(peer string) string {
+	if local := c.EffectiveRow(peer, localASRow); len(local.Statements) > 0 {
+		return lastValue(local.Statements)
+	}
+	return "ASN"
 }
 
 func (c *Config) communityTerm(community, peer string) (string, bool) {
@@ -418,6 +586,7 @@ func (c *Config) communityTerm(community, peer string) (string, bool) {
 
 func (c *Config) actionCommunityLines(peer string) []string {
 	source := c.Effective(peer, actionRows)
+	prepend := "bgp_path.prepend(" + c.prependAS(peer) + ");"
 	var rejects, prepends, additions []string
 
 	for _, statement := range source.Statements {
@@ -435,9 +604,9 @@ func (c *Config) actionCommunityLines(peer string) []string {
 		case "<1-10>":
 			count, _ := strconv.Atoi(statement.Values[0])
 			if count == 1 {
-				prepends = append(prepends, condition+" bgp_path.prepend(ASN);")
+				prepends = append(prepends, condition+" "+prepend)
 			} else {
-				prepends = append(prepends, condition+" { "+strings.Repeat("bgp_path.prepend(ASN); ", count)+"}")
+				prepends = append(prepends, condition+" { "+strings.Repeat(prepend+" ", count)+"}")
 			}
 		default:
 			target, targetLarge := c.communityTerm(statement.Values[0], peer)
@@ -461,11 +630,12 @@ func (c *Config) globalConfig() string {
 
 	blocks = append(blocks, c.staticProtocols()...)
 
-	if c.needsBFD() {
+	if c.NeedsBFD() {
 		blocks = append(blocks, c.bfdProtocol())
 	}
 
 	blocks = append(blocks, c.mrtProtocols()...)
+	blocks = append(blocks, c.bmpProtocols()...)
 
 	if raw, found := c.GlobalValue(`set routing-options raw-config "<BIRD>"`); found {
 		blocks = append(blocks, strings.TrimRight(plain(raw), "\n"))
@@ -623,7 +793,7 @@ func (c *Config) staticProtocols() []string {
 	return blocks
 }
 
-func (c *Config) needsBFD() bool {
+func (c *Config) NeedsBFD() bool {
 	for _, statement := range c.Statements {
 		command := statement.Leaf.Row.Command
 		switch {
@@ -790,6 +960,76 @@ func (c *Config) mrtProtocols() []string {
 		}
 		if value := options["always-add-path"]; value != "" {
 			lines = append(lines, "  always add path "+onOff(value == "enable", "yes|no")+";")
+		}
+		blocks = append(blocks, strings.Join(append(lines, "}"), "\n"))
+	}
+	return blocks
+}
+
+type BMPStation struct {
+	Name       string
+	Options    map[string]string
+	monitoring []string
+}
+
+func (c *Config) BMPStations() []*BMPStation {
+	index := map[string]*BMPStation{}
+	var stations []*BMPStation
+	for _, statement := range c.Statements {
+		if !strings.HasPrefix(statement.Leaf.Row.Command, "set routing-options bmp station ") {
+			continue
+		}
+		name := statement.Params[0]
+		station := index[name]
+		if station == nil {
+			station = &BMPStation{Name: name, Options: map[string]string{}}
+			index[name] = station
+			stations = append(stations, station)
+		}
+		if key := lastWord(statement, 2); key == "monitoring" {
+			station.monitoring = append(station.monitoring, statement.Values[0])
+		} else {
+			station.Options[key] = statement.Values[0]
+		}
+	}
+	sort.Slice(stations, func(i, j int) bool { return stations[i].Name < stations[j].Name })
+	return stations
+}
+
+func (s *BMPStation) Monitors(stream string) bool {
+	if len(s.monitoring) == 0 {
+		return stream == "post-policy"
+	}
+	for _, item := range s.monitoring {
+		if item == stream {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) bmpProtocols() []string {
+	var blocks []string
+	for _, station := range c.BMPStations() {
+		lines := []string{
+			"protocol bmp floofos_bmp_" + station.Name + " {",
+			"  station address ip " + station.Options["address"] + " port " + station.Options["port"] + ";",
+		}
+		if address := station.Options["local-address"]; address != "" {
+			lines = append(lines, "  local address "+address+";")
+		}
+		if c.Hostname != "" {
+			lines = append(lines, "  system name "+Quote(c.Hostname)+";")
+		}
+		lines = append(lines, "  system description "+Quote(SystemDescription)+";")
+		if station.Monitors("pre-policy") {
+			lines = append(lines, "  monitoring rib in pre_policy;")
+		}
+		if station.Monitors("post-policy") {
+			lines = append(lines, "  monitoring rib in post_policy;")
+		}
+		if limit := station.Options["tx-buffer-limit"]; limit != "" {
+			lines = append(lines, "  tx buffer limit "+limit+";")
 		}
 		blocks = append(blocks, strings.Join(append(lines, "}"), "\n"))
 	}

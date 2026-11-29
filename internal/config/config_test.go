@@ -48,11 +48,11 @@ func TestKeyScalarDropsValue(t *testing.T) {
 		"set protocols bgp peer transit-a import local-pref ipv4 90": "set protocols bgp peer transit-a import local-pref ipv4",
 		"set system logging routing disable":                         "set system logging routing",
 		"set service ssh port 22":                                    "set service ssh port",
-		"set security fail2ban maxretry 5":                           "set security fail2ban maxretry",
-		"set security fail2ban enable":                               "set security fail2ban",
-		"set security rate-limit ssh 10":                             "set security rate-limit ssh",
-		`create user bob password "$6$abc"`:                          "create user bob password",
-		"set security firewall rule web protocol tcp":                "set security firewall rule web",
+		"set system login protection max-retry 5":                    "set system login protection max-retry",
+		"set system login protection disable":                        "set system login protection",
+		"set service ssh rate-limit 10":                              "set service ssh rate-limit",
+		`set system login user bob password "$6$abc"`:                "set system login user bob password",
+		`set service snmp location "DC 1 rack 4"`:                    "set service snmp location",
 		"set hostname CORE-ROUTER-JKT":                               "set hostname",
 	}
 
@@ -169,7 +169,7 @@ func TestRemoveDropsEverythingBelowThePrefix(t *testing.T) {
 		"set protocols bgp peer transit-a remote-as 65000",
 		"set protocols bgp peer transit-a neighbor 192.0.2.1",
 		"set protocols bgp peer transit-b remote-as 65001",
-		`create user bob password "$6$abc"`,
+		"create wireguard keypair name wg0",
 	}
 
 	kept := Remove(statements, "delete protocols bgp peer transit-a")
@@ -177,7 +177,7 @@ func TestRemoveDropsEverythingBelowThePrefix(t *testing.T) {
 		t.Fatalf("expected 2 statements left, got %+v", kept)
 	}
 
-	kept = Remove(kept, "delete user bob")
+	kept = Remove(kept, "delete wireguard keypair")
 	if len(kept) != 1 || kept[0] != "set protocols bgp peer transit-b remote-as 65001" {
 		t.Fatalf("create statement was not removed: %+v", kept)
 	}

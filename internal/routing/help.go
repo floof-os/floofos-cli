@@ -23,6 +23,8 @@ var sectionHelp = map[string]string{
 	"routing-options kernel accept":         "BIRD protocols always exported to the kernel",
 	"routing-options kernel reject":         "BIRD protocols never exported to the kernel",
 	"routing-options kernel source-address": "Preferred source address of routes in the kernel",
+	"routing-options bmp":                   "BGP Monitoring Protocol (BMP)",
+	"routing-options bmp station":           "BMP monitoring station",
 	"routing-options mrt":                   "MRT table dumps",
 	"routing-options static":                "Static routes",
 	"routing-options static route":          "Static route",
@@ -85,11 +87,19 @@ var sectionHelp = map[string]string{
 	"protocols <OSPF> area * virtual-link * key": "Cryptographic authentication key",
 	"protocols <OSPF> hook":                      "Raw BIRD statements",
 	"protocols <OSPF> redistribute":              "Export routes from other sources into OSPF",
+
+	"firewall":               "Control plane protection and transit filters",
+	"firewall control-plane": "Traffic to the router itself (nftables in the dataplane namespace)",
+	"firewall filter":        "Transit filter, applied to interfaces in VPP (acl-plugin)",
+	"firewall interface":     "Filters applied to an interface",
+	"firewall prefix-list":   "Addresses shared by terms",
+	"firewall <TERMS> term":  "Term, evaluated in ascending order",
 }
 
 var placeholderHelp = map[string]string{
 	"protocols bgp peer *":                                "Peer name",
 	"protocols bgp peer-group *":                          "Peer group name",
+	"routing-options bmp station *":                       "Station name (letters, digits and _)",
 	"routing-options mrt *":                               "Dump name (letters, digits and _)",
 	"routing-options static route *":                      "Destination prefix",
 	"protocols bfd interface *":                           "Interface name or pattern",
@@ -108,6 +118,10 @@ var placeholderHelp = map[string]string{
 	"protocols <OSPF> area * virtual-link * key *":        "Key ID 0-255",
 	"protocols bfd interface * key *":                     "Key ID 0-255",
 	"protocols bfd multihop key *":                        "Key ID 0-255",
+	"firewall <TERMS> term *":                             "Term number, terms are evaluated from low to high",
+	"firewall filter *":                                   "Filter name",
+	"firewall interface *":                                "VPP interface name",
+	"firewall prefix-list *":                              "Prefix list name",
 	"protocols <OSPF> area * interface * neighbor *":      "Neighbor address",
 	"protocols bgp <SCOPE> import only-receive * upto *":  "Longest accepted prefix, e.g. /24",
 	"protocols bgp <SCOPE> import dont-receive * upto *":  "Longest matched prefix, e.g. /24",
@@ -123,6 +137,12 @@ func helpKey(pattern []string) string {
 	}
 	if len(words) >= 2 && words[0] == "protocols" && (words[1] == "ospf" || words[1] == "ospfv3") && len(words) > 2 {
 		words[1] = "<OSPF>"
+	}
+	if len(words) >= 3 && words[0] == "firewall" && words[1] == "control-plane" && words[2] == "term" {
+		words = append([]string{"firewall", "<TERMS>"}, words[2:]...)
+	}
+	if len(words) >= 4 && words[0] == "firewall" && words[1] == "filter" && words[3] == "term" {
+		words = append([]string{"firewall", "<TERMS>"}, words[3:]...)
 	}
 	return strings.Join(words, " ")
 }
@@ -198,8 +218,8 @@ func helpLine(word, description string) string {
 
 func Help(statement string, existing []string) (string, error) {
 	tokens := config.Tokenize(statement)
-	if !IsRouting(tokens) {
-		return "", &Error{"not a routing statement"}
+	if !IsGrammar(tokens) {
+		return "", &Error{"not a routing or firewall statement"}
 	}
 
 	verb := tokens[0]
@@ -219,7 +239,7 @@ func Help(statement string, existing []string) (string, error) {
 	}
 
 	var keywords []*Node
-	for _, child := range node.Children {
+	for _, child := range node.offered() {
 		if child.Token.Kind == Keyword && (verb == "set" || contains(present, child.Word)) {
 			keywords = append(keywords, child)
 		}
@@ -255,6 +275,13 @@ func Help(statement string, existing []string) (string, error) {
 			for _, value := range present {
 				output.WriteString("    " + value + "\n")
 			}
+			if verb == "set" {
+				for _, name := range definedNames(child, existing) {
+					if !contains(present, name) {
+						output.WriteString("    " + name + "\n")
+					}
+				}
+			}
 		}
 	}
 
@@ -267,7 +294,7 @@ func enumChoices(node *Node) ([]string, string) {
 	}
 
 	switch node.Token.Text {
-	case "REASON", "OPTION", "ROLE", "ACTION", "ALG", "TYPE", "METHOD", "SIZE":
+	case "REASON", "OPTION", "ROLE", "ACTION", "ALG", "TYPE", "METHOD", "SIZE", "IP-PROTOCOL":
 	default:
 		return nil, ""
 	}
@@ -282,6 +309,35 @@ func enumChoices(node *Node) ([]string, string) {
 		choices = append(choices, choice)
 	}
 	return choices, rest
+}
+
+var choiceText = map[string]string{
+	"set routing-options bmp station <NAME> monitoring <pre-policy|post-policy> pre-policy":  "Routes as received, before import filters (needs import table)",
+	"set routing-options bmp station <NAME> monitoring <pre-policy|post-policy> post-policy": "Routes accepted by the import filters",
+
+	"set firewall control-plane default-action <accept|discard> accept":                                 "Let in everything that no term or system rule matches",
+	"set firewall control-plane default-action <accept|discard> discard":                                "Log and drop everything that no term or system rule accepts",
+	"set firewall control-plane term <1-65535> action <accept|discard|reject> accept":                   "Accept the packet",
+	"set firewall control-plane term <1-65535> action <accept|discard|reject> discard":                  "Drop the packet silently",
+	"set firewall control-plane term <1-65535> action <accept|discard|reject> reject":                   "Drop the packet and answer with a TCP reset or ICMP unreachable",
+	"set firewall filter <NAME> default-action <accept|discard> accept":                                 "Forward packets that no term matches",
+	"set firewall filter <NAME> default-action <accept|discard> discard":                                "Drop packets that no term matches",
+	"set firewall filter <NAME> term <1-65535> action <accept|discard|accept-stateful> accept":          "Forward the packet",
+	"set firewall filter <NAME> term <1-65535> action <accept|discard|accept-stateful> discard":         "Drop the packet",
+	"set firewall filter <NAME> term <1-65535> action <accept|discard|accept-stateful> accept-stateful": "Forward the packet and let its return traffic in",
+	"set firewall <TERMS> term <1-65535> family <ipv4|ipv6> ipv4":                                       "IPv4 only",
+	"set firewall <TERMS> term <1-65535> family <ipv4|ipv6> ipv6":                                       "IPv6 only",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> tcp":                                    "TCP (6)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> udp":                                    "UDP (17)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> icmp":                                   "ICMP (1), IPv4",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> icmpv6":                                 "ICMPv6 (58), IPv6",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> gre":                                    "GRE (47)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> esp":                                    "IPsec ESP (50)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> ah":                                     "IPsec AH (51)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> ospf":                                   "OSPF (89)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> vrrp":                                   "VRRP (112)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> pim":                                    "PIM (103)",
+	"set firewall <TERMS> term <1-65535> protocol <IP-PROTOCOL> sctp":                                   "SCTP (132)",
 }
 
 func choiceHelp(leaf *Leaf, choice string) string {
@@ -302,6 +358,9 @@ func choiceHelp(leaf *Leaf, choice string) string {
 		return "Turn off" + suffix
 	}
 
+	if text, found := choiceText[leaf.Row.Command+" "+choice]; found {
+		return text + suffix
+	}
 	return leaf.Row.Description + suffix
 }
 
@@ -352,6 +411,19 @@ func nextTokens(prefix []string, existing []string) []string {
 	return found
 }
 
+func definedNames(node *Node, existing []string) []string {
+	var section string
+	switch node.Token.Text {
+	case "FILTER":
+		section = "filter"
+	case "PREFIX-LIST":
+		section = "prefix-list"
+	default:
+		return nil
+	}
+	return nextTokens([]string{"firewall", section}, existing)
+}
+
 func contains(values []string, wanted string) bool {
 	for _, value := range values {
 		if value == wanted {
@@ -384,7 +456,7 @@ func Complete(words []string, existing []string, interfaces []string) []string {
 		}
 	}
 
-	for _, child := range node.Children {
+	for _, child := range node.offered() {
 		switch child.Token.Kind {
 		case Keyword:
 			if verb == "set" || contains(present, child.Word) {
@@ -405,10 +477,13 @@ func Complete(words []string, existing []string, interfaces []string) []string {
 					add(choice)
 				}
 			}
-			if verb == "set" && child.Token.Text == "IFNAME" {
+			if verb == "set" && (child.Token.Text == "IFNAME" || child.Token.Text == "INTERFACE") {
 				for _, name := range interfaces {
 					add(name)
 				}
+			}
+			for _, name := range definedNames(child, existing) {
+				add(name)
 			}
 		}
 	}

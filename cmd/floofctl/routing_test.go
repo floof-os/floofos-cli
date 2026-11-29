@@ -140,6 +140,60 @@ func TestFailedGenerateRestoresThePreviousFiles(t *testing.T) {
 	}
 }
 
+func TestOnlyCommitCheckShowsBIRDWarningsInFloofOSTerms(t *testing.T) {
+	newTestSession(t, nil)
+	stageAll(t, testRouting)
+
+	pathvector := "#!/bin/sh\necho \"$@\" >> \"" + filepath.Join(filepath.Dir(pathvectorBinary), "pathvector.log") + "\"\n" +
+		"cp \"$(dirname \"$4\")\"/bird/*.conf \"$(dirname \"$4\")\"/cache/ 2>/dev/null\nexit 0\n"
+	bird := "#!/bin/sh\n" +
+		"echo 'bird: ./AS174_UP1.conf:3:1: Extended messages required but not enabled' >&2\n" +
+		"echo 'bird: ./AS174_UP1.conf:9:1: Extended messages required but not enabled' >&2\n" +
+		"echo 'bird: ./AS174_UP1.conf:5:1: Something BIRD does not like' >&2\n" +
+		"echo 'bird: ./manual-floofos-ospf.conf:9:5: Authentication and password options should be used together' >&2\n" +
+		"echo 'bird: bird.conf:221:33: Inferring function reject_out_of_bounds_routes return type from its return value: int' >&2\n" +
+		"exit 0\n"
+	for path, script := range map[string]string{pathvectorBinary: pathvector, birdBinary: bird} {
+		if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	output := captureOutput(commitCheck)
+
+	for _, want := range []string{
+		"warning: protocols bgp peer UP1: capability require-extended-messages needs capability extended-messages enable\n",
+		"warning: protocols bgp peer UP1: Something BIRD does not like\n",
+		"warning: protocols ospf area 0 interface ge-1-0: authentication and key only work together, set both or neither\n",
+		"configuration check succeeds",
+	} {
+		if strings.Count(output, want) != 1 {
+			t.Errorf("commit check output must contain %q once:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "bird:") || strings.Contains(output, "Inferring function") {
+		t.Fatalf("raw BIRD text leaked into the output:\n%s", output)
+	}
+
+	if committed := captureOutput(func() { applyCandidate() }); strings.Contains(committed, "warning:") {
+		t.Fatalf("commit must not repeat the BIRD warnings:\n%s", committed)
+	}
+}
+
+func TestCommitKeepsNoBackupFiles(t *testing.T) {
+	newTestSession(t, nil)
+	stageAll(t, testRouting)
+	captureOutput(func() { applyCandidate() })
+	stageAll(t, "set protocols ospf area 0 interface ge-1-0 cost 20")
+	captureOutput(func() { applyCandidate() })
+
+	for _, path := range []string{pathvectorFile + ".bak", ospfConfigFile + ".bak"} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s was left behind", path)
+		}
+	}
+}
+
 func TestCommitCheckReportsRoutingErrors(t *testing.T) {
 	newTestSession(t, nil)
 	stageAll(t, "set protocols bgp peer UP1 remote-as 174")

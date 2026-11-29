@@ -76,25 +76,26 @@ func buildSchema() []rule {
 		}
 	}
 
-	add("set all logging", 1, false)
-	add("set system logging", 1, false)
+	add("set system logging audit", 1, false)
 	add("set system logging routing", 1, false)
+	add("set system logging host", 1, true)
+	scalar("set system logging host *", "port", "transport", "severity", "source-address")
 	add("set hostname", 1, false)
 	add("set system time-zone", 1, false)
 
-	add("set security firewall", 1, false)
-	add("set security fail2ban", 1, false)
-	scalar("set security fail2ban", "maxretry", "bantime")
-	add("set security fail2ban jail *", 1, false)
-	add("set security rate-limit ssh", 1, false)
-	add("set security firewall rule *", valuesOneOrMore, false)
-
-	scalar("set service ssh", "port", "root-login", "password-auth")
+	scalar("set service ssh", "port", "root-login", "password-auth", "rate-limit")
 	list("set service ssh", "listen-address")
-	add("set service ssh key *", valuesOneOrMore, true)
+	add("set service telnet", 0, false)
+	scalar("set service telnet", "port", "rate-limit")
+	list("set service telnet", "listen-address")
 	freeform("set service snmp", "community", "location", "contact")
 
-	add("create user * password", valuesOneOrMore, false)
+	scalar("set system login user *", "class")
+	add("set system login user * password", valuesOneOrMore, false)
+	add("set system login user * ssh-key", valuesOneOrMore, true)
+	add("set system login user * service", 1, true)
+	add("set system login protection", 1, false)
+	scalar("set system login protection", "max-retry", "ban-time", "find-time")
 
 	rules = append(rules, registeredRules...)
 

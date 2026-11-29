@@ -141,7 +141,7 @@ func load(data []byte) (*Grammar, error) {
 
 func configurable(row *Row) bool {
 	switch row.Level {
-	case "ROUTING-OPTIONS", "BGP-GLOBAL", "PEER-ONLY", "FLEX", "BFD", "OSPF", "OSPFV2-ONLY", "OSPFV3-ONLY":
+	case "ROUTING-OPTIONS", "BGP-GLOBAL", "PEER-ONLY", "FLEX", "BFD", "OSPF", "OSPFV2-ONLY", "OSPFV3-ONLY", "FIREWALL":
 		return true
 	}
 	return false
@@ -166,7 +166,7 @@ func expand(row *Row, sources []string) []*Leaf {
 	paths := [][]*Token{nil}
 	match := false
 
-	for _, word := range words[1:] {
+	for index, word := range words[1:] {
 		var options [][]*Token
 
 		switch word {
@@ -177,6 +177,11 @@ func expand(row *Row, sources []string) []*Leaf {
 			}
 		case "<OSPF>":
 			options = [][]*Token{{keyword("ospf")}, {keyword("ospfv3")}}
+		case "<TERMS>":
+			options = [][]*Token{
+				{keyword("control-plane")},
+				{keyword("filter"), param("NAME", false)},
+			}
 		case "<LINK>":
 			options = [][]*Token{
 				{keyword("interface"), param("IFNAME", false)},
@@ -187,6 +192,10 @@ func expand(row *Row, sources []string) []*Leaf {
 				options = append(options, []*Token{keyword(source)})
 			}
 		case "[<MATCH>]":
+			if index < len(words)-2 {
+				options = matchOptions()
+				break
+			}
 			match = true
 			continue
 		default:
@@ -327,6 +336,37 @@ func (n *Node) descend(token *Token) (*Node, error) {
 }
 
 var matchWords = []string{"exact", "orlonger", "longer", "upto", "prefix-length-range"}
+
+func matchOptions() [][]*Token {
+	var options [][]*Token
+	for _, word := range matchWords {
+		switch word {
+		case "upto":
+			options = append(options, []*Token{keyword(word), param("/LEN", false)})
+		case "prefix-length-range":
+			options = append(options, []*Token{keyword(word), param("/MIN-/MAX", false)})
+		default:
+			options = append(options, []*Token{keyword(word)})
+		}
+	}
+	return options
+}
+
+func (n *Node) keywordChild(word string) *Node {
+	for _, child := range n.Children {
+		if child.Token.Kind == Keyword && child.Word == word {
+			return child
+		}
+	}
+	return nil
+}
+
+func (n *Node) offered() []*Node {
+	if exact := n.keywordChild("exact"); exact != nil && len(exact.Children) > 0 {
+		return append(append([]*Node{}, n.Children...), exact.Children...)
+	}
+	return n.Children
+}
 
 func attachMatchSuffix(node *Node, leaf *Leaf) error {
 	for _, word := range matchWords {

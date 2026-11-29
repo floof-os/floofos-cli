@@ -53,10 +53,11 @@ func TestHelpNeverPanicsWithoutRoutingState(t *testing.T) {
 		"show ospfv3 lsadb",
 		"show bfd",
 		"show running-config protocols",
-		"set security firewall rule web",
-		"set security fail2ban jail sshd",
-		"create user bob password secret",
-		"delete user bob",
+		"set firewall control-plane term 10",
+		"set firewall filter EDGE-IN term 10 protocol",
+		"set system login user bob",
+		"delete system login user bob ssh-key",
+		"show firewall filter EDGE-IN",
 	}
 
 	for _, prefix := range append(helpPrefixes(), extra...) {
@@ -83,8 +84,8 @@ func TestValidationNeverPanicsWithoutRoutingState(t *testing.T) {
 		"delete protocols bgp",
 		"set protocols bgp",
 		"set routing-options",
-		"set security firewall rule web protocol tcp port 80 action accept",
-		"create user bob password secret",
+		"set firewall control-plane term 10 protocol tcp",
+		"set system login user bob password secret",
 		"set",
 		"delete",
 	} {
@@ -138,16 +139,14 @@ func TestStagingNeverWipesTheCandidateOnBroadDeletes(t *testing.T) {
 	active := []string{
 		"set protocols bgp asn 64512",
 		"set protocols bgp peer transit-a remote-as 65000",
-		"set security firewall enable",
-		"set security firewall rule web protocol tcp port 80 action accept",
+		"set firewall control-plane term 10 action accept",
 		"set service ssh port 22",
-		`create user bob password "$6$abc"`,
+		"set system login user bob class operator",
 	}
 
 	for _, statement := range []string{
-		"delete user",
-		"delete security",
-		"delete security firewall",
+		"delete system login user",
+		"delete system login",
 		"delete service",
 		"delete service ssh",
 	} {
@@ -174,8 +173,8 @@ func TestStagingNeverPanicsOnMalformedStatements(t *testing.T) {
 	for _, statement := range []string{
 		"set", "delete", "create", "set ", "delete  ",
 		"set protocols bgp peer", "set protocols bgp peer \"", "delete protocols bgp peer \"\"",
-		`create user`, `create user bob`, `create user bob password`,
-		"set security firewall rule", "set security firewall rule \"\"",
+		"set system login user", "set system login user bob", "set system login user bob password",
+		"set firewall filter", "set firewall filter \"\"", "set firewall control-plane term 10 source \"",
 		"set protocols bgp asn notanumber", "set service ssh port -1",
 		"set protocols bgp peer a b c d e f g h", "delete protocols", "set protocols ospf area",
 		`set protocols bgp peer a hook pre-export "x \"`, "delete routing-options static route 300.0.0.0/8",
@@ -198,7 +197,7 @@ func TestStagingNeverPanicsOnMalformedStatements(t *testing.T) {
 func TestRootHelpListsEveryFloofOSNounFromTheTree(t *testing.T) {
 	nouns := []string{
 		"all", "backups", "bgp", "bfd", "hostname", "ospf", "ospfv3", "protocols", "resource",
-		"routing-options", "running-config", "security", "service", "system", "traffic", "user",
+		"firewall", "routing-options", "running-config", "service", "system", "traffic",
 		"users", "wireguard",
 	}
 

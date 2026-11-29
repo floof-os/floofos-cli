@@ -100,6 +100,25 @@ func (c *Config) ospfInstances() []*ospfInstance {
 	return instances
 }
 
+func (c *Config) OSPFInterfaces(family string) ([]string, bool) {
+	for _, instance := range c.ospfInstances() {
+		if instance.family != family {
+			continue
+		}
+		var names []string
+		for _, area := range instance.areas {
+			for _, link := range area.links {
+				if link.kind == "virtual-link" {
+					return nil, true
+				}
+				names = append(names, link.name)
+			}
+		}
+		return names, true
+	}
+	return nil, false
+}
+
 func commandOf(statement *Statement) string {
 	return strings.Replace(strings.Replace(statement.Leaf.Row.Command, "set protocols ospf ", "set protocols <OSPF> ", 1),
 		"set protocols ospfv3 ", "set protocols <OSPF> ", 1)

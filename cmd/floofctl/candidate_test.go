@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/floof-os/floofos-cli/internal/config"
+	"github.com/floof-os/floofos-cli/internal/security"
 )
 
 func newTestSession(t *testing.T, active []string) {
@@ -24,13 +25,17 @@ func newTestSession(t *testing.T, active []string) {
 	previousSession := configSession
 	previousMode := currentMode
 	previousHostname := currentHostname
-	previousUser := loginUsername
+	previousUser := currentUser
+	previousProtection := readLoginProtection
+	previousPasswd := passwdFile
 
 	t.Cleanup(func() {
 		configSession = previousSession
 		currentMode = previousMode
 		currentHostname = previousHostname
-		loginUsername = previousUser
+		currentUser = previousUser
+		readLoginProtection = previousProtection
+		passwdFile = previousPasswd
 	})
 
 	previousHostnameFile := hostnameFile
@@ -38,6 +43,7 @@ func newTestSession(t *testing.T, active []string) {
 
 	scratch := t.TempDir()
 	useTestRoutingFiles(t, scratch)
+	useTestFirewallFiles(t, scratch)
 	hostnameFile = filepath.Join(scratch, "hostname")
 	if err := os.WriteFile(hostnameFile, []byte("CORE-ROUTER-JKT\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -47,17 +53,39 @@ func newTestSession(t *testing.T, active []string) {
 	configSession.Begin(active)
 	currentMode = ConfigurationMode
 	currentHostname = "CORE-ROUTER-JKT"
-	loginUsername = "irsyad"
+	currentUser = &User{Username: "irsyad", Privilege: PrivilegeAdmin}
+	passwdFile = filepath.Join(scratch, "passwd")
+	readLoginProtection = func() security.LoginProtection {
+		return security.LoginProtection{Enabled: true, MaxRetry: security.DefaultMaxRetry, BanTime: security.DefaultBanTime, FindTime: security.DefaultFindTime}
+	}
+}
+
+func useTestFirewallFiles(t *testing.T, scratch string) {
+	t.Helper()
+
+	previous := []string{firewallStatementsFile, nftRulesFile, firewallBootFile, vppcfgDumpFile}
+	previousNFT, previousRegenerate := nft, firewallRegenerate
+	t.Cleanup(func() {
+		firewallStatementsFile, nftRulesFile, firewallBootFile, vppcfgDumpFile = previous[0], previous[1], previous[2], previous[3]
+		nft, firewallRegenerate = previousNFT, previousRegenerate
+	})
+
+	firewallStatementsFile = filepath.Join(scratch, "firewall.conf")
+	nftRulesFile = filepath.Join(scratch, "nftables.d", "floofos.nft")
+	firewallBootFile = filepath.Join(scratch, "firewall.vpp")
+	vppcfgDumpFile = filepath.Join(scratch, "dataplane.yaml")
+	nft = func(args ...string) ([]byte, error) { return nil, nil }
 }
 
 func useTestRoutingFiles(t *testing.T, scratch string) {
 	t.Helper()
 
-	previous := []string{routingStatementsFile, pathvectorFile, ospfConfigFile, routingScratchDir, linuxInterfaceDir, pathvectorBinary}
+	previous := []string{routingStatementsFile, pathvectorFile, ospfConfigFile, routingScratchDir, linuxInterfaceDir, pathvectorBinary, birdBinary}
 	previousRegenerate := routingRegenerate
 	t.Cleanup(func() {
 		routingStatementsFile, pathvectorFile, ospfConfigFile = previous[0], previous[1], previous[2]
 		routingScratchDir, linuxInterfaceDir, pathvectorBinary = previous[3], previous[4], previous[5]
+		birdBinary = previous[6]
 		routingRegenerate = previousRegenerate
 	})
 
@@ -67,6 +95,7 @@ func useTestRoutingFiles(t *testing.T, scratch string) {
 	routingScratchDir = filepath.Join(scratch, "routing-scratch")
 	linuxInterfaceDir = filepath.Join(scratch, "net")
 	pathvectorBinary = filepath.Join(scratch, "pathvector")
+	birdBinary = filepath.Join(scratch, "bird")
 	routingRegenerate = false
 
 	for _, name := range []string{"lo", "ge-1-0", "ge-1-1"} {
@@ -178,10 +207,10 @@ func TestDiscardClearsCandidate(t *testing.T) {
 func TestStatementRankOrdersPeerAfterGlobal(t *testing.T) {
 	ordered := []string{
 		"set hostname edge-1",
-		`create user bob password "$6$abc"`,
-		`set service ssh key bob "ssh-ed25519 AAAA"`,
+		"set system time-zone Asia/Jakarta",
+		`set system login user bob password "$6$abc"`,
 		"set service ssh port 22",
-		"set security firewall enable",
+		"set firewall control-plane default-action accept",
 		"set acl-plugin interface xe0 input acl 1",
 	}
 

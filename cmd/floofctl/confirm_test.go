@@ -134,13 +134,15 @@ func TestOrderedStatementsCollapsesWholeUserDeletions(t *testing.T) {
 	before := []string{"set hostname edge-1"}
 	after := []string{
 		"set hostname edge-1",
-		`create user bob password "$6$abc"`,
+		"set system login user bob class operator",
+		`set system login user bob password "$6$abc"`,
+		"set system login user bob service ssh",
 	}
 
 	pending, _ := orderedStatements(config.Diff(after, before), before)
 
 	joined := strings.Join(pending, "\n")
-	if strings.Count(joined, "delete user bob") != 1 {
+	if len(pending) != 1 || strings.Count(joined, "delete system login user bob") != 1 {
 		t.Fatalf("the user must be removed once:\n%s", joined)
 	}
 }

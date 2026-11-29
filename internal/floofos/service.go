@@ -82,7 +82,7 @@ func deleteSSHSetting(args []string) error {
 		return nil
 
 	case "listen-address":
-		if err := security.SetListenAddress("0.0.0.0"); err != nil {
+		if err := security.RemoveListenAddress(""); err != nil {
 			return err
 		}
 		fmt.Println("SSH listen address reset to default (0.0.0.0)")
@@ -95,7 +95,7 @@ func deleteSSHSetting(args []string) error {
 
 func deleteSNMPSetting(args []string) error {
 	if len(args) == 0 {
-		if err := snmp.DisableSNMP(); err != nil {
+		if err := snmp.DeleteCommunity(); err != nil {
 			return err
 		}
 		fmt.Println("SNMP service disabled and configuration reset")
@@ -214,7 +214,7 @@ func handleSSHCommand(args []string) error {
 			fmt.Printf("SSH listen address: %s\n", addr)
 			return nil
 		}
-		if err := security.SetListenAddress(args[1]); err != nil {
+		if err := security.AddListenAddress(args[1]); err != nil {
 			return err
 		}
 		fmt.Printf("SSH listen address set to: %s\n", args[1])
@@ -228,7 +228,7 @@ func handleSSHCommand(args []string) error {
 
 func handleSNMPCommand(args []string) error {
 	if len(args) == 0 {
-		status, err := snmp.GetSNMPStatus()
+		status, err := snmp.Status(), error(nil)
 		if err != nil {
 			return err
 		}
@@ -240,14 +240,14 @@ func handleSNMPCommand(args []string) error {
 
 	switch subCmd {
 	case "enable":
-		if err := snmp.EnableSNMP(); err != nil {
+		if err := snmp.SetCommunity(snmp.Load().Community); err != nil {
 			return err
 		}
 		fmt.Println("SNMP service enabled")
 		return nil
 
 	case "disable":
-		if err := snmp.DisableSNMP(); err != nil {
+		if err := snmp.DeleteCommunity(); err != nil {
 			return err
 		}
 		fmt.Println("SNMP service disabled")
@@ -255,7 +255,7 @@ func handleSNMPCommand(args []string) error {
 
 	case "community":
 		if len(args) < 2 {
-			config, err := snmp.GetSNMPConfig()
+			config, err := snmp.Status(), error(nil)
 			if err != nil {
 				return err
 			}
@@ -291,7 +291,7 @@ func handleSNMPCommand(args []string) error {
 		return nil
 
 	case "status":
-		status, err := snmp.GetSNMPStatus()
+		status, err := snmp.Status(), error(nil)
 		if err != nil {
 			return err
 		}
@@ -299,7 +299,7 @@ func handleSNMPCommand(args []string) error {
 		return nil
 
 	case "config":
-		config, err := snmp.GetSNMPConfig()
+		config, err := snmp.Status(), error(nil)
 		if err != nil {
 			return err
 		}
@@ -345,13 +345,13 @@ func ShowServiceSSH() error {
 }
 
 func ShowServiceSNMP() error {
-	status, err := snmp.GetSNMPStatus()
+	status, err := snmp.Status(), error(nil)
 	if err != nil {
 		return err
 	}
 	fmt.Print(status)
 
-	config, err := snmp.GetSNMPConfig()
+	config, err := snmp.Status(), error(nil)
 	if err != nil {
 		return err
 	}

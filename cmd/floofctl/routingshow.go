@@ -298,7 +298,7 @@ func showOSPFInterfaces(family string, args []string) {
 func showBIRDPassthrough(command string) {
 	output, err := executeBIRDRaw(command)
 	if err != nil && strings.TrimSpace(output) == "" {
-		fmt.Printf("Error: %v\n", err)
+		fmt.Printf("error: %v\n", err)
 		return
 	}
 	printWithPager(cleanBIRDOutput(output))

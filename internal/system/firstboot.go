@@ -160,7 +160,6 @@ func RunFirstBootSetup() error {
 		return nil
 	}
 
-	fmt.Println()
 	fmt.Println("Waiting for VPP...")
 
 	if !waitVPPReady() {
@@ -179,7 +178,6 @@ func RunFirstBootSetup() error {
 		}
 
 		fmt.Printf("Detected %d network interface(s):\n", len(interfaces))
-		fmt.Println()
 
 		maxVPPLen := 12
 		maxLinuxLen := 14
@@ -203,11 +201,9 @@ func RunFirstBootSetup() error {
 				maxLinuxLen, linuxName,
 				speedStr, "0", "-")
 		}
-		fmt.Println()
 
 		confirm := promptFirstBootInput("Configure interfaces? [Y/n]: ", "y")
 		if confirm == "n" || confirm == "N" || confirm == "no" {
-			fmt.Println()
 			fmt.Println("Skipped. Configure manually with: lcp create <interface> host-if <name>")
 			return nil
 		}
@@ -251,7 +247,6 @@ func RunFirstBootSetup() error {
 	}
 
 	fmt.Printf("Detected %d network interface(s):\n", len(mappings))
-	fmt.Println()
 
 	maxVPPLen := 12
 	maxLinuxLen := 14
@@ -274,16 +269,12 @@ func RunFirstBootSetup() error {
 			maxLinuxLen, m.LinuxName,
 			speedStr, numaStr, m.PCI)
 	}
-	fmt.Println()
 
 	confirm := promptFirstBootInput("Configure interfaces? [Y/n]: ", "y")
 	if confirm == "n" || confirm == "N" || confirm == "no" {
-		fmt.Println()
 		fmt.Println("Skipped. Configure manually with: lcp create <interface> host-if <name>")
 		return nil
 	}
-
-	fmt.Println()
 
 	success := 0
 	failed := 0
@@ -307,15 +298,12 @@ func RunFirstBootSetup() error {
 		success++
 	}
 
-	fmt.Println()
 	if failed > 0 {
 		fmt.Printf("Configured %d interface(s), %d failed\n", success, failed)
 	} else {
 		fmt.Printf("Configured %d interface(s)\n", success)
 	}
-	fmt.Println()
 	fmt.Println("Enter 'configure' mode and type 'commit' to save configuration")
-	fmt.Println()
 
 	return nil
 }

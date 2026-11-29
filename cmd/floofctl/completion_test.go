@@ -47,8 +47,8 @@ func assertMissing(t *testing.T, got []string, unwanted string) {
 
 func TestCompleterDescendsAfterTrailingSpace(t *testing.T) {
 	got := completionsFor(t, ConfigurationMode, "set system logging ")
-	assertContains(t, got, "set system logging enable")
-	assertContains(t, got, "set system logging disable")
+	assertContains(t, got, "set system logging audit")
+	assertContains(t, got, "set system logging host")
 }
 
 func TestCompleterOffersRoutingAtTopLevel(t *testing.T) {
@@ -68,9 +68,12 @@ func TestCompleterDropsShowLog(t *testing.T) {
 	assertContains(t, got, "show logging")
 }
 
-func TestCompleterOffersSSHKeyAfterPassword(t *testing.T) {
-	got := completionsFor(t, ConfigurationMode, "create user irsyad password secret123 ")
-	assertContains(t, got, "create user irsyad password secret123 ssh-key")
+func TestCompleterOffersLoginUserSettings(t *testing.T) {
+	got := completionsFor(t, ConfigurationMode, "set system login user irsyad ")
+	assertContains(t, got, "set system login user irsyad class")
+	assertContains(t, got, "set system login user irsyad ssh-key")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set system login user irsyad class "), "set system login user irsyad class read-only")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set system login user irsyad service t"), "set system login user irsyad service telnet")
 }
 
 func TestCompleterDescendsIntoBGPPeers(t *testing.T) {
@@ -87,7 +90,7 @@ func TestCompleterDescendsIntoBGPPeers(t *testing.T) {
 
 func TestCompleterKeepsPartialWordMatching(t *testing.T) {
 	assertContains(t, completionsFor(t, ConfigurationMode, "set system log"), "set system logging")
-	assertContains(t, completionsFor(t, ConfigurationMode, "set system logging en"), "set system logging enable")
+	assertContains(t, completionsFor(t, ConfigurationMode, "set system logging au"), "set system logging audit")
 }
 
 func TestParsePathvectorStatus(t *testing.T) {

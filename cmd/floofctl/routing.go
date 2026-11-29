@@ -35,6 +35,7 @@ var (
 	routingScratchDir     = "/var/lib/floofctl/scratch"
 	linuxInterfaceDir     = "/sys/class/net"
 	pathvectorBinary      = "pathvector"
+	birdBinary            = "/usr/sbin/bird"
 	routingRegenerate     = false
 )
 
@@ -192,7 +193,7 @@ func routingPending(statements []string) bool {
 		(plan.rendered.Pathvector != fileContent(pathvectorFile) || plan.rendered.OSPF != fileContent(ospfConfigFile))
 }
 
-func checkRouting(statements []string) bool {
+func checkRouting(statements []string, checkOnly bool) bool {
 	plan, errors := planRouting(statements)
 	for _, message := range errors {
 		fmt.Printf("error: %s\n", message)
@@ -212,7 +213,7 @@ func checkRouting(statements []string) bool {
 		return false
 	}
 
-	return dryRunRouting(plan)
+	return dryRunRouting(plan, checkOnly)
 }
 
 func needsLookups(plan *routingPlan) bool {
@@ -232,7 +233,7 @@ func needsLookups(plan *routingPlan) bool {
 	return false
 }
 
-func dryRunRouting(plan *routingPlan) bool {
+func dryRunRouting(plan *routingPlan, checkOnly bool) bool {
 	birdDirectory := filepath.Join(routingScratchDir, "bird")
 	cacheDirectory := filepath.Join(routingScratchDir, "cache")
 	os.RemoveAll(routingScratchDir)
@@ -270,7 +271,105 @@ func dryRunRouting(plan *routingPlan) bool {
 		return false
 	}
 
+	if checkOnly {
+		reportBIRDWarnings(plan.config, cacheDirectory)
+	}
 	return true
+}
+
+var (
+	birdWarning    = regexp.MustCompile(`^bird: (\S+\.conf):(\d+):\d+: (.+)$`)
+	birdInstanceID = regexp.MustCompile(`^Instance ID (\d+) from unassigned/private range$`)
+	birdWarnings   = map[string]string{
+		"Extended messages required but not enabled":                  "capability require-extended-messages needs capability extended-messages enable",
+		"Enhanced refresh required but disabled":                      "capability require-enhanced-route-refresh needs capability enhanced-route-refresh enable",
+		"AS4 support required but disabled":                           "capability require-as4 needs capability as4 enable",
+		"Graceful restart required but not enabled":                   "capability require-graceful-restart needs capability graceful-restart enable",
+		"Long-lived graceful restart required but not enabled":        "capability require-long-lived-graceful-restart needs capability long-lived-graceful-restart enable",
+		"Authentication and password options should be used together": "authentication and key only work together, set both or neither",
+	}
+)
+
+func reportBIRDWarnings(built *routing.Config, cacheDirectory string) {
+	command := exec.Command(birdBinary, "-p", "-c", "bird.conf")
+	command.Dir = cacheDirectory
+	output, _ := command.CombinedOutput()
+
+	printed := map[string]bool{}
+	for _, line := range strings.Split(string(output), "\n") {
+		match := birdWarning.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil || strings.HasPrefix(match[3], "Inferring function") || strings.HasPrefix(match[3], "Hello or poll interval") {
+			continue
+		}
+
+		message := match[3]
+		if text, found := birdWarnings[message]; found {
+			message = text
+		} else if id := birdInstanceID.FindStringSubmatch(message); id != nil {
+			message = "instance-id " + id[1] + " is in the unassigned/private range (128-255)"
+		}
+
+		number, _ := strconv.Atoi(match[2])
+		warning := fmt.Sprintf("warning: %s: %s", birdWarningContext(built, match[1], number, cacheDirectory), message)
+		if !printed[warning] {
+			printed[warning] = true
+			fmt.Println(warning)
+		}
+	}
+}
+
+func birdWarningContext(built *routing.Config, file string, number int, cacheDirectory string) string {
+	name := filepath.Base(file)
+	if strings.HasPrefix(name, "AS") {
+		_, protocol, _ := strings.Cut(strings.TrimSuffix(name, ".conf"), "_")
+		for _, peer := range built.PeerNames() {
+			if routing.Sanitize(peer) == protocol {
+				return "protocols bgp peer " + peer
+			}
+		}
+		return "protocols bgp"
+	}
+
+	data, err := os.ReadFile(filepath.Join(cacheDirectory, name))
+	if err != nil {
+		return "routing-options raw-config"
+	}
+	lines := strings.Split(string(data), "\n")
+
+	var blocks []string
+	depth := 0
+	for index := number - 2; index >= 0 && index < len(lines); index-- {
+		depth += strings.Count(lines[index], "}") - strings.Count(lines[index], "{")
+		if depth < 0 {
+			blocks = append([]string{strings.TrimSuffix(strings.TrimSpace(lines[index]), "{")}, blocks...)
+			depth = 0
+		}
+	}
+
+	label := "routing-options raw-config"
+	for _, block := range blocks {
+		fields := strings.Fields(strings.ReplaceAll(block, `"`, ""))
+		switch {
+		case len(fields) >= 3 && fields[0] == "protocol" && fields[1] == "ospf":
+			label = "protocols ospf"
+			if fields[2] == "v3" {
+				label = "protocols ospfv3"
+			}
+		case len(fields) >= 3 && fields[0] == "protocol" && fields[2] == "floofos_bfd":
+			label = "protocols bfd"
+		case len(fields) >= 3 && fields[0] == "protocol" && strings.HasPrefix(fields[2], "floofos_static"):
+			label = "routing-options static"
+		case len(fields) >= 3 && fields[0] == "protocol" && strings.HasPrefix(fields[2], "floofos_mrt_"):
+			label = "routing-options mrt " + strings.TrimPrefix(fields[2], "floofos_mrt_")
+		case len(fields) >= 2 && (fields[0] == "area" || fields[0] == "interface"):
+			label += " " + fields[0] + " " + fields[1]
+		case len(fields) >= 3 && fields[0] == "virtual" && fields[1] == "link":
+			label += " virtual-link " + fields[2]
+		case len(fields) == 1 && fields[0] == "multihop":
+			label += " multihop"
+		}
+	}
+	return label
 }
 
 var birdLocation = regexp.MustCompile(`([A-Za-z0-9_./-]+\.conf):(\d+):(\d+)`)
@@ -282,24 +381,27 @@ func reportPathvectorOutput(output, cacheDirectory string) {
 			continue
 		}
 		fmt.Printf("  %s\n", trimmed)
+		printBIRDContext(trimmed, cacheDirectory)
+	}
+}
 
-		match := birdLocation.FindStringSubmatch(trimmed)
-		if match == nil {
-			continue
-		}
-		path := match[1]
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(cacheDirectory, filepath.Base(path))
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		number, _ := strconv.Atoi(match[2])
-		lines := strings.Split(string(data), "\n")
-		if number >= 1 && number <= len(lines) {
-			fmt.Printf("  %s:%d: %s\n", filepath.Base(path), number, strings.TrimSpace(lines[number-1]))
-		}
+func printBIRDContext(line, cacheDirectory string) {
+	match := birdLocation.FindStringSubmatch(line)
+	if match == nil {
+		return
+	}
+	path := match[1]
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cacheDirectory, filepath.Base(path))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	number, _ := strconv.Atoi(match[2])
+	lines := strings.Split(string(data), "\n")
+	if number >= 1 && number <= len(lines) {
+		fmt.Printf("  %s:%d: %s\n", filepath.Base(path), number, strings.TrimSpace(lines[number-1]))
 	}
 }
 
@@ -314,7 +416,6 @@ func saveFile(path string) savedFile {
 	if err != nil {
 		return savedFile{path: path}
 	}
-	os.WriteFile(path+".bak", data, 0644)
 	return savedFile{path: path, content: string(data), existed: true}
 }
 

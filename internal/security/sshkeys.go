@@ -10,9 +10,12 @@
 package security
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,41 +27,70 @@ const (
 	sshdConfigBackup = "/etc/ssh/sshd_config.floofos.backup"
 )
 
+var publicKeyTypes = map[string]bool{
+	"ssh-ed25519":                        true,
+	"ssh-rsa":                            true,
+	"ecdsa-sha2-nistp256":                true,
+	"ecdsa-sha2-nistp384":                true,
+	"ecdsa-sha2-nistp521":                true,
+	"sk-ssh-ed25519@openssh.com":         true,
+	"sk-ecdsa-sha2-nistp256@openssh.com": true,
+}
+
+func ValidatePublicKey(publicKey string) error {
+	fields := strings.Fields(publicKey)
+	if len(fields) < 2 || !publicKeyTypes[fields[0]] {
+		return fmt.Errorf("expected an OpenSSH public key such as ssh-ed25519 AAAA... user@host")
+	}
+	blob, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil || len(blob) < 4 {
+		return fmt.Errorf("the key data of the %s key is not valid base64", fields[0])
+	}
+	length := int(binary.BigEndian.Uint32(blob[:4]))
+	if length > len(blob)-4 || string(blob[4:4+length]) != fields[0] {
+		return fmt.Errorf("the key data does not belong to a %s key", fields[0])
+	}
+	return nil
+}
+
+func authorizedKeysFile(username string) (string, error) {
+	account, err := user.Lookup(username)
+	if err != nil {
+		return "", fmt.Errorf("user %s does not exist", username)
+	}
+	return filepath.Join(account.HomeDir, ".ssh", "authorized_keys"), nil
+}
+
 func AddSSHKey(username, publicKey string) error {
 	if username == "" {
 		return fmt.Errorf("username cannot be empty")
 	}
-
-	if !strings.HasPrefix(publicKey, "ssh-rsa") &&
-		!strings.HasPrefix(publicKey, "ssh-ed25519") &&
-		!strings.HasPrefix(publicKey, "ecdsa-sha2-") {
-		return fmt.Errorf("invalid public key format")
+	if err := ValidatePublicKey(publicKey); err != nil {
+		return err
 	}
 
-	userHome := filepath.Join("/home", username)
-	if _, err := os.Stat(userHome); os.IsNotExist(err) {
-		return fmt.Errorf("user %s does not exist", username)
+	authKeysFile, err := authorizedKeysFile(username)
+	if err != nil {
+		return err
 	}
-
-	sshDir := filepath.Join(userHome, ".ssh")
+	sshDir := filepath.Dir(authKeysFile)
 	if err := os.MkdirAll(sshDir, 0700); err != nil {
 		return fmt.Errorf("failed to create .ssh directory: %w", err)
 	}
 
-	cmd := exec.Command("chown", username+":"+username, sshDir)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := exec.Command("chown", username+":"+username, sshDir).CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to set ownership: %w\nOutput: %s", err, output)
 	}
-
-	authKeysFile := filepath.Join(sshDir, "authorized_keys")
 
 	existingKeys := ""
 	if data, err := os.ReadFile(authKeysFile); err == nil {
 		existingKeys = string(data)
 	}
 
-	if strings.Contains(existingKeys, publicKey) {
-		return fmt.Errorf("public key already exists for user %s", username)
+	for _, line := range strings.Split(existingKeys, "\n") {
+		if strings.TrimSpace(line) == strings.TrimSpace(publicKey) {
+			return nil
+		}
 	}
 
 	newContent := existingKeys
@@ -71,31 +103,44 @@ func AddSSHKey(username, publicKey string) error {
 		return fmt.Errorf("failed to write authorized_keys: %w", err)
 	}
 
-	cmd = exec.Command("chown", username+":"+username, authKeysFile)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := exec.Command("chown", username+":"+username, authKeysFile).CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to set key ownership: %w\nOutput: %s", err, output)
 	}
 
 	return nil
 }
 
-func DeleteSSHKey(username string) error {
+func DeleteSSHKey(username, publicKey string) error {
 	if username == "" {
 		return fmt.Errorf("username cannot be empty")
 	}
 
-	userHome := filepath.Join("/home", username)
-	authKeysFile := filepath.Join(userHome, ".ssh", "authorized_keys")
-
-	if _, err := os.Stat(authKeysFile); os.IsNotExist(err) {
-		return fmt.Errorf("no SSH keys found for user %s", username)
+	authKeysFile, err := authorizedKeysFile(username)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(authKeysFile)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("failed to read authorized_keys: %w", err)
 	}
 
-	if err := os.Remove(authKeysFile); err != nil {
-		return fmt.Errorf("failed to delete SSH keys: %w", err)
+	var kept []string
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if strings.TrimSpace(line) == "" || publicKey == "" || strings.TrimSpace(line) == strings.TrimSpace(publicKey) {
+			continue
+		}
+		kept = append(kept, line)
 	}
 
-	return nil
+	if len(kept) == 0 {
+		if err := os.Remove(authKeysFile); err != nil {
+			return fmt.Errorf("failed to delete SSH keys: %w", err)
+		}
+		return nil
+	}
+	return os.WriteFile(authKeysFile, []byte(strings.Join(kept, "\n")+"\n"), 0600)
 }
 
 func ListSSHKeys() (string, error) {
@@ -243,17 +288,19 @@ func GetSSHConfig() (string, error) {
 
 	listenAddr, _ := GetListenAddress()
 
-	output.WriteString("SSH Service Configuration:\n")
-	output.WriteString(fmt.Sprintf("  Port:              %s\n", settings["Port"]))
-	output.WriteString(fmt.Sprintf("  Listen Address:    %s\n", listenAddr))
-	output.WriteString(fmt.Sprintf("  Root Login:        %s\n", formatEnabled(settings["PermitRootLogin"])))
-	output.WriteString(fmt.Sprintf("  Password Auth:     %s\n", formatEnabled(settings["PasswordAuthentication"])))
-	output.WriteString(fmt.Sprintf("  Pubkey Auth:       %s\n", formatEnabled(settings["PubkeyAuthentication"])))
-
-	cmd := exec.Command("systemctl", "is-active", "ssh-dataplane.service")
-	statusOutput, _ := cmd.CombinedOutput()
+	statusOutput, _ := exec.Command("systemctl", "is-active", "ssh-dataplane.service").CombinedOutput()
 	status := strings.TrimSpace(string(statusOutput))
-	output.WriteString(fmt.Sprintf("  Service:           %s\n", status))
+	if status == "active" {
+		status = "active (dataplane namespace)"
+	}
+
+	output.WriteString(fmt.Sprintf("SSH server:        %s\n", status))
+	output.WriteString(fmt.Sprintf("Port:              %s\n", settings["Port"]))
+	output.WriteString(fmt.Sprintf("Listen address:    %s\n", listenAddr))
+	output.WriteString(fmt.Sprintf("Root login:        %s\n", formatEnabled(settings["PermitRootLogin"])))
+	output.WriteString(fmt.Sprintf("Password auth:     %s\n", formatEnabled(settings["PasswordAuthentication"])))
+	output.WriteString(fmt.Sprintf("Public key auth:   %s\n", formatEnabled(settings["PubkeyAuthentication"])))
+	output.WriteString(fmt.Sprintf("Rate limit:        %d new connections/minute\n", GetSSHRateLimit()))
 
 	return output.String(), nil
 }
@@ -315,10 +362,6 @@ func SetSSHPort(port int) error {
 
 	if err := updateFail2banSSHPort(port); err != nil {
 		fmt.Printf("Warning: failed to update fail2ban SSH port: %v\n", err)
-	}
-
-	if err := RefreshSystemRules(); err != nil {
-		fmt.Printf("Warning: failed to update firewall SSH rule: %v\n", err)
 	}
 
 	if err := restartSSHService(); err != nil {
@@ -439,24 +482,36 @@ func updateFail2banSSHPort(port int) error {
 		return nil
 	}
 
-	settings := readFail2banSettings()
-	settings.Port = port
-
-	if err := writeFail2banJail(settings); err != nil {
-		return fmt.Errorf("failed to write fail2ban config: %w", err)
-	}
-
-	return reloadFail2ban()
+	return updateFail2ban(func(settings *fail2banSettings) { settings.Port = port })
 }
 
-func SetListenAddress(address string) error {
-	if address == "" {
-		return fmt.Errorf("address cannot be empty")
-	}
+var defaultListenAddresses = []string{"0.0.0.0", "::"}
 
+func listenAddresses(lines []string) []string {
+	var addresses []string
+	for _, line := range lines {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "ListenAddress" {
+			addresses = append(addresses, fields[1])
+		}
+	}
+	return addresses
+}
+
+func isDefaultListen(addresses []string) bool {
+	if len(addresses) != len(defaultListenAddresses) {
+		return len(addresses) == 0
+	}
+	for _, address := range addresses {
+		if address != defaultListenAddresses[0] && address != defaultListenAddresses[1] {
+			return false
+		}
+	}
+	return true
+}
+
+func writeListenAddresses(addresses []string) error {
 	if _, err := os.Stat(sshdConfigBackup); os.IsNotExist(err) {
-		cmd := exec.Command("cp", sshdConfigFile, sshdConfigBackup)
-		if output, err := cmd.CombinedOutput(); err != nil {
+		if output, err := exec.Command("cp", sshdConfigFile, sshdConfigBackup).CombinedOutput(); err != nil {
 			return fmt.Errorf("failed to backup sshd_config: %w\nOutput: %s", err, output)
 		}
 	}
@@ -466,51 +521,75 @@ func SetListenAddress(address string) error {
 		return fmt.Errorf("failed to read sshd_config: %w", err)
 	}
 
-	config := string(data)
-	lines := strings.Split(config, "\n")
-
-	var newLines []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "ListenAddress") || strings.HasPrefix(trimmed, "#ListenAddress") {
+	var kept []string
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "#"))
+		if len(fields) >= 1 && (fields[0] == "ListenAddress" || fields[0] == "AddressFamily") {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "AddressFamily") || strings.HasPrefix(trimmed, "#AddressFamily") {
-			continue
-		}
-		newLines = append(newLines, line)
+		kept = append(kept, line)
 	}
 
-	var insertLines []string
-	if strings.Contains(address, ":") {
-		insertLines = []string{
-			"AddressFamily inet6",
-			fmt.Sprintf("ListenAddress %s", address),
-		}
-	} else {
-		insertLines = []string{
-			"AddressFamily inet",
-			fmt.Sprintf("ListenAddress %s", address),
-		}
+	var insert []string
+	for _, address := range addresses {
+		insert = append(insert, "ListenAddress "+address)
 	}
 
-	for i, line := range newLines {
-		if strings.HasPrefix(line, "Port ") {
-			newLines = append(newLines[:i+1], append(insertLines, newLines[i+1:]...)...)
+	position := len(kept)
+	for index, line := range kept {
+		if fields := strings.Fields(line); len(fields) >= 1 && fields[0] == "Match" {
+			position = index
 			break
 		}
 	}
+	for position > 0 && strings.TrimSpace(kept[position-1]) == "" {
+		position--
+	}
+	updated := append(append(append([]string{}, kept[:position]...), insert...), kept[position:]...)
 
-	newConfig := strings.Join(newLines, "\n")
-	if err := os.WriteFile(sshdConfigFile, []byte(newConfig), 0644); err != nil {
+	if err := os.WriteFile(sshdConfigFile, []byte(strings.Join(updated, "\n")), 0644); err != nil {
 		return fmt.Errorf("failed to write sshd_config: %w", err)
 	}
+	return restartSSHService()
+}
 
-	if err := restartSSHService(); err != nil {
-		return err
+func AddListenAddress(address string) error {
+	if address == "" {
+		return fmt.Errorf("address cannot be empty")
+	}
+	data, err := os.ReadFile(sshdConfigFile)
+	if err != nil {
+		return fmt.Errorf("failed to read sshd_config: %w", err)
 	}
 
-	return nil
+	current := listenAddresses(strings.Split(string(data), "\n"))
+	if isDefaultListen(current) {
+		current = nil
+	}
+	for _, existing := range current {
+		if existing == address {
+			return nil
+		}
+	}
+	return writeListenAddresses(append(current, address))
+}
+
+func RemoveListenAddress(address string) error {
+	data, err := os.ReadFile(sshdConfigFile)
+	if err != nil {
+		return fmt.Errorf("failed to read sshd_config: %w", err)
+	}
+
+	var kept []string
+	for _, existing := range listenAddresses(strings.Split(string(data), "\n")) {
+		if address != "" && existing != address {
+			kept = append(kept, existing)
+		}
+	}
+	if len(kept) == 0 {
+		kept = defaultListenAddresses
+	}
+	return writeListenAddresses(kept)
 }
 
 func GetListenAddress() (string, error) {
@@ -538,52 +617,4 @@ func GetListenAddress() (string, error) {
 	}
 
 	return strings.Join(addresses, ", "), nil
-}
-
-func ResetSSHListenAddress() error {
-	if _, err := os.Stat(sshdConfigBackup); os.IsNotExist(err) {
-		cmd := exec.Command("cp", sshdConfigFile, sshdConfigBackup)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("failed to backup sshd_config: %w\nOutput: %s", err, output)
-		}
-	}
-
-	data, err := os.ReadFile(sshdConfigFile)
-	if err != nil {
-		return fmt.Errorf("failed to read sshd_config: %w", err)
-	}
-
-	config := string(data)
-	lines := strings.Split(config, "\n")
-
-	var newLines []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "ListenAddress ") {
-			newLines = append(newLines, line)
-		}
-	}
-
-	insertLines := []string{
-		"ListenAddress 0.0.0.0",
-		"ListenAddress ::",
-	}
-
-	for i, line := range newLines {
-		if strings.HasPrefix(line, "Port ") {
-			newLines = append(newLines[:i+1], append(insertLines, newLines[i+1:]...)...)
-			break
-		}
-	}
-
-	newConfig := strings.Join(newLines, "\n")
-	if err := os.WriteFile(sshdConfigFile, []byte(newConfig), 0644); err != nil {
-		return fmt.Errorf("failed to write sshd_config: %w", err)
-	}
-
-	if err := restartSSHService(); err != nil {
-		return err
-	}
-
-	return nil
 }

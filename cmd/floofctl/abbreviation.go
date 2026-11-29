@@ -82,12 +82,28 @@ func matchKeyword(keywords []string, token string) (string, []string) {
 	return candidates[0], nil
 }
 
+func matchTiered(primary, secondary []string, token string) (string, []string) {
+	for _, keyword := range secondary {
+		if keyword == token {
+			return token, nil
+		}
+	}
+	if match, candidates := matchKeyword(primary, token); match != "" || len(candidates) > 0 {
+		return match, candidates
+	}
+	return matchKeyword(secondary, token)
+}
+
 func expandTokens(tokens []string) ([]string, []string) {
 	expanded := append([]string{}, tokens...)
 
 	for index, token := range expanded {
 		keywords, acceptsValue := commandChoices(expanded[:index])
-		match, candidates := matchKeyword(keywords, token)
+		vppWords := vppTree[strings.Join(expanded[:index], " ")]
+		if index == 0 {
+			vppWords = vppRootWords()
+		}
+		match, candidates := matchTiered(keywords, vppWords, token)
 
 		switch {
 		case match != "":

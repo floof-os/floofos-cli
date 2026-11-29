@@ -22,9 +22,11 @@ func TestValidateStatementAcceptsRealConfiguration(t *testing.T) {
 		"set protocols bgp peer transit-a neighbor 192.0.2.1",
 		"set protocols bgp network 192.0.2.0/24",
 		"set system logging routing enable",
-		"set security firewall enable",
-		"set security fail2ban maxretry 5",
-		"set security rate-limit ssh 10",
+		"set firewall control-plane default-action discard",
+		"set firewall control-plane term 10 destination-port 8080",
+		"set firewall interface ge-1-0.100 input EDGE-IN",
+		"set system login protection max-retry 5",
+		"set service ssh rate-limit 10",
 		"set service ssh port 2222",
 		"set system time-zone Asia/Jakarta",
 		"set hostname CORE-ROUTER-JKT",
@@ -41,7 +43,7 @@ func TestValidateStatementAcceptsRealConfiguration(t *testing.T) {
 func TestValidateStatementRejectsUnknownKeywords(t *testing.T) {
 	cases := map[string]string{
 		"set protocols bgp peer transit-a remote-ass 65000": "remote-ass",
-		"set security firewal enable":                       "firewal",
+		"set firewall control-plne default-action discard":  "control-plne",
 		"set service ssh prt 2222":                          "prt",
 		"set routing-options rooter-id 10.0.0.1":            "rooter-id",
 		"set system logging routing maybe":                  "maybe",
@@ -108,14 +110,17 @@ func TestValidateStatementRejectsIncompleteCommands(t *testing.T) {
 	for _, statement := range []string{
 		"set protocols bgp",
 		"set routing-options",
-		"set security",
-		"set security firewall",
+		"set firewall",
+		"set firewall control-plane",
+		"set firewall filter EDGE-IN term 10",
 		"set service ssh",
 		"set protocols bgp peer",
 		"set protocols bgp peer transit-a",
 		"set protocols bgp peer transit-a session",
 		"set system logging routing",
-		"delete user",
+		"delete system login user",
+		"set system login user bob",
+		"set system login user bob class",
 		"set system",
 	} {
 		message, ok := validateStatement(statement)
@@ -137,8 +142,16 @@ func TestValidateStatementAcceptsCompleteCommands(t *testing.T) {
 		"set protocols bgp peer transit-a shutdown",
 		"delete protocols bgp peer transit-a",
 		"delete protocols bgp",
-		"delete user bob",
-		"delete security firewall rule web",
+		"delete system login user bob",
+		"delete system login user bob ssh-key",
+		"set system login user bob class operator",
+		"set system login user bob service telnet",
+		`set system login user bob password "secret 123"`,
+		"set system login protection max-retry 5",
+		"set system login protection disable",
+		"delete firewall filter EDGE-IN term 10",
+		"delete firewall control-plane term 10 destination-port 22",
+		"delete firewall",
 		"set service ssh root-login enable",
 	} {
 		if message, ok := validateStatement(statement); !ok {
@@ -151,12 +164,12 @@ func TestIncompleteDeleteNeverReachesTheCandidate(t *testing.T) {
 	newTestSession(t, []string{
 		"set protocols bgp asn 64512",
 		"set protocols bgp peer transit-a remote-as 65000",
-		`create user bob password "$6$abc"`,
+		"set system login user bob class operator",
 	})
 
-	captureOutput(func() { stageConfigStatement("delete user") })
+	captureOutput(func() { stageConfigStatement("delete system login user") })
 	if configSession.Count() != 0 {
-		t.Fatalf("delete user wiped %d statements from the candidate", configSession.Count())
+		t.Fatalf("delete system login user wiped %d statements from the candidate", configSession.Count())
 	}
 }
 
@@ -189,37 +202,34 @@ func TestRoutingDeleteRemovesOnlyItsOwnBranch(t *testing.T) {
 	}
 }
 
-func TestShellAccessIsRestrictedToRoot(t *testing.T) {
-	previous := loginUsername
-	t.Cleanup(func() { loginUsername = previous })
+func TestShellAccessNeedsSuperUser(t *testing.T) {
+	previous := currentUser
+	t.Cleanup(func() { currentUser = previous })
 
-	for _, user := range []string{"floofos", "operator", "admin", "irsyad", ""} {
-		loginUsername = user
-		if user == "" {
-			t.Setenv("FLOOFCTL_REAL_USER", "floofos")
-		}
+	for _, privilege := range []UserPrivilege{PrivilegeViewer, PrivilegeOperator} {
+		currentUser = &User{Username: "bob", Privilege: privilege}
 		if shellAccessAllowed() {
-			t.Errorf("user %q must not be allowed into the shell", user)
+			t.Errorf("class %s must not be allowed into the shell", className(privilege))
 		}
 	}
 
-	loginUsername = "root"
+	currentUser = &User{Username: "alice", Privilege: PrivilegeAdmin}
 	if !shellAccessAllowed() {
-		t.Error("root must be allowed into the shell")
+		t.Error("a super-user must be allowed into the shell")
 	}
 }
 
 func TestDeniedShellAccessPrintsRefusalAndStaysInCLI(t *testing.T) {
-	previous := loginUsername
-	t.Cleanup(func() { loginUsername = previous })
-	loginUsername = "floofos"
+	previous := currentUser
+	t.Cleanup(func() { currentUser = previous })
+	currentUser = &User{Username: "bob", Privilege: PrivilegeOperator}
 
 	output := captureOutput(executeStartShell)
 
-	if !strings.Contains(output, "restricted to the root user") {
+	if !strings.Contains(output, "permission denied for class operator") {
 		t.Fatalf("expected a refusal, got %q", output)
 	}
 	if strings.Contains(output, "Entering UNIX shell") {
-		t.Fatalf("a non-root user reached the shell: %q", output)
+		t.Fatalf("an operator reached the shell: %q", output)
 	}
 }

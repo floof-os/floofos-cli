@@ -86,6 +86,7 @@ func (c *Config) Check(interfaces []string) *Report {
 	c.checkBGP(report)
 	c.checkStatic(report)
 	c.checkBFD(report)
+	c.checkBMP(report)
 	c.checkOSPF(report, interfaces)
 	c.checkRawNames(report)
 
@@ -114,7 +115,7 @@ func (c *Config) checkBGP(report *Report) {
 	}
 
 	rpkiEnabled := c.globalFlag("set protocols bgp rpki <enable|disable>", len(c.Peers) > 0)
-	defaultRoute := c.globalFlag("set protocols bgp default-route <enable|disable>", len(c.Peers) > 0)
+	defaultRoute := c.globalFlag("set protocols bgp default-route <enable|disable>", false)
 	keepFiltered := c.globalFlag("set protocols bgp keep-filtered <enable|disable>", false)
 
 	for _, peer := range c.PeerNames() {
@@ -156,10 +157,10 @@ func (c *Config) checkBGP(report *Report) {
 		}
 
 		if c.irrEnabled(peer) {
-			for _, statement := range c.EffectiveRow(peer, onlyReceiveRow).Statements {
-				if statement.Match[0] != "exact" {
+			for _, entry := range c.receiveEntries(peer) {
+				if entry.match[0] != "exact" {
 					report.errorf("%s: import only-receive %s %s needs import filter irr disable (with irr only exact prefixes can be added)",
-						label, statement.Values[0], strings.Join(statement.Match, " "))
+						label, entry.cidr, strings.Join(entry.match, " "))
 				}
 			}
 		}
@@ -238,17 +239,44 @@ func (c *Config) checkBGP(report *Report) {
 		}
 	}
 
-	if defaultRoute && len(c.Peers) > 0 {
-		_, userSet := c.GlobalValue("set protocols bgp default-route <enable|disable>")
-		acceptsDefault := c.globalFlag("set protocols bgp accept-default <enable|disable>", false)
-		if acceptsDefault || len(c.ospfInstances()) > 0 {
-			origin := " (Pathvector default)"
-			if userSet {
-				origin = ""
-			}
-			report.warnf("protocols bgp default-route is enabled%s: its reject default (preference 200) wins over a default learned from OSPF or BGP, use 'set protocols bgp default-route disable' if this router follows such a default", origin)
+	if defaultRoute {
+		var sources []string
+		if c.hasStaticDefault() {
+			sources = append(sources, "a static route")
+		}
+		if len(c.ospfInstances()) > 0 {
+			sources = append(sources, "OSPF")
+		}
+		if c.globalFlag("set protocols bgp accept-default <enable|disable>", false) {
+			sources = append(sources, "BGP")
+		}
+		if len(sources) > 0 {
+			report.warnf("protocols bgp default-route is enabled: its reject default route (preference 200) can take over the default from %s (it beats OSPF and BGP, and a static default of the same preference loses to it after a BIRD restart), disable it unless a peer needs export default-route", strings.Join(sources, ", "))
 		}
 	}
+}
+
+func (c *Config) hasStaticDefault() bool {
+	for _, route := range c.staticRoutes() {
+		if route.prefix.Bits() != 0 {
+			continue
+		}
+		preference := 200
+		for _, statement := range route.statements {
+			if strings.Contains(statement.Leaf.Row.Command, " preference <") {
+				preference, _ = strconv.Atoi(statement.Values[0])
+			}
+		}
+		if preference <= 200 {
+			return true
+		}
+	}
+	return false
+}
+
+func privateASN(value string) bool {
+	number, err := strconv.ParseUint(value, 10, 32)
+	return err == nil && (number >= 64512 && number <= 65534 || number >= 4200000000 && number <= 4294967294)
 }
 
 func lastPlaceholder(command string) string {
@@ -440,7 +468,8 @@ func (c *Config) peerWarnings(report *Report, peer string, keepFiltered bool) {
 	group := c.PeerGroup(peer)
 	if group != "" {
 		for _, row := range grammar.Rows {
-			if row.Level != "FLEX" || !(strings.HasPrefix(row.Type, "LIST<") || strings.HasPrefix(row.Type, "MAP<")) || tcpAORows[row] || actionRows[row] {
+			perPrefix := strings.Contains(row.Command, "<CIDR> [<MATCH>] ")
+			if row.Level != "FLEX" || !(strings.HasPrefix(row.Type, "LIST<") || strings.HasPrefix(row.Type, "MAP<") || perPrefix) || tcpAORows[row] || actionRows[row] {
 				continue
 			}
 			if len(byRow(c.Peers[peer], row)) > 0 && len(byRow(c.Groups[group], row)) > 0 {
@@ -480,17 +509,19 @@ func (c *Config) peerWarnings(report *Report, peer string, keepFiltered bool) {
 				report.warnf("peer %s: %s applies to the IPv4 and the IPv6 neighbors", peer, strings.TrimSuffix(option, " <IP>"))
 			}
 		}
-		for _, listRow := range []*Row{onlyReceiveRow, onlyAnnounceRow} {
-			entries := prefixEntries(c.EffectiveRow(peer, listRow).Statements)
-			if len(entries) > 0 && (len(familyPatterns(entries, true)) == 0 || len(familyPatterns(entries, false)) == 0) {
+		for _, list := range []struct {
+			row     *Row
+			entries []prefixEntry
+		}{{onlyReceiveRow, c.receiveEntries(peer)}, {onlyAnnounceRow, c.announceEntries(peer)}} {
+			if len(list.entries) > 0 && (len(familyPatterns(list.entries, true)) == 0 || len(familyPatterns(list.entries, false)) == 0) {
 				report.warnf("peer %s: %s lists one address family only, every route of the other family is refused",
-					peer, flexName(listRow))
+					peer, flexName(list.row))
 			}
 		}
 	}
 
 	if c.flag(peer, "set protocols bgp <SCOPE> export all <enable|disable>", false) &&
-		len(c.EffectiveRow(peer, onlyAnnounceRow).Statements) > 0 {
+		len(c.announceEntries(peer)) > 0 {
 		report.warnf("peer %s: export all with export only-announce re-announces listed prefixes learned from other peers (route leak risk), tagging customer routes with import community add and export match-community is safer", peer)
 	}
 }
@@ -500,7 +531,7 @@ func flexName(row *Row) string {
 	var name []string
 	for _, word := range words {
 		if strings.HasPrefix(word, "<") || strings.HasPrefix(word, "[") || strings.HasPrefix(word, `"`) {
-			break
+			continue
 		}
 		name = append(name, word)
 	}
@@ -605,6 +636,32 @@ func (c *Config) checkBFD(report *Report) {
 	}
 }
 
+func (c *Config) checkBMP(report *Report) {
+	importTable := false
+	for _, peer := range c.PeerNames() {
+		importTable = importTable || c.flag(peer, importTableRow.Command, false)
+	}
+
+	for _, station := range c.BMPStations() {
+		label := "routing-options bmp station " + station.Name
+		address, hasAddress := station.Options["address"]
+		if !hasAddress {
+			report.errorf("%s: address is required (set %s address <IP>)", label, label)
+		}
+		if _, found := station.Options["port"]; !found {
+			report.errorf("%s: port is required, BMP has no standard port (set %s port <PORT>)", label, label)
+		}
+		if local, found := station.Options["local-address"]; found && hasAddress {
+			if netip.MustParseAddr(local).Is4() != netip.MustParseAddr(address).Is4() {
+				report.errorf("%s: local-address %s and address %s are different address families", label, local, address)
+			}
+		}
+		if station.Monitors("pre-policy") && !importTable {
+			report.warnf("%s monitors pre-policy routes, but no BGP peer has import table enable: the station only gets post-policy routes and peer state", label)
+		}
+	}
+}
+
 func areaNumber(id string) uint64 {
 	if address, err := netip.ParseAddr(id); err == nil {
 		bytes := address.As4()
@@ -620,14 +677,22 @@ func (c *Config) checkOSPF(report *Report, interfaces []string) {
 		present[name] = true
 	}
 
-	defaultRoute := c.globalFlag("set protocols bgp default-route <enable|disable>", len(c.Peers) > 0)
+	defaultRoute := c.globalFlag("set protocols bgp default-route <enable|disable>", false)
 	kernelLearn := c.globalFlag("set routing-options kernel learn <enable|disable>", false)
 
 	for _, instance := range c.ospfInstances() {
 		label := "protocols " + instance.family
+		ipv4 := instance.family == "ospf"
+		carried, wrongTable, rightTable := "IPv4", "master6", "master4"
+		if !ipv4 {
+			carried, wrongTable, rightTable = "IPv6", "master4", "master6"
+		}
 
 		if len(instance.areas) == 0 {
 			report.errorf("%s: at least one area is required", label)
+		}
+		if table, _ := pickValue(instance.statements, "set protocols <OSPF> table <TABLE>"); table == wrongTable {
+			report.errorf("%s: table %s holds the other address family, use an %s table such as %s", label, table, carried, rightTable)
 		}
 		if len(instance.areas) == 1 && len(instance.exportFilter()) > 0 {
 			if kind, _ := pickValue(instance.areas[0].statements, "set protocols <OSPF> area <AREA-ID> type <normal|stub|nssa>"); kind == "stub" {
@@ -670,6 +735,26 @@ func (c *Config) checkOSPF(report *Report, interfaces []string) {
 				if !kernelLearn {
 					report.warnf("%s: redistribute kernel has nothing to export without routing-options kernel learn enable", label)
 				}
+			}
+		}
+
+		typeOne := map[string]bool{}
+		metric := map[string]bool{}
+		for _, statement := range instance.statements {
+			tokens := statement.Tokens
+			if len(tokens) < 6 || tokens[2] != "redistribute" {
+				continue
+			}
+			switch tokens[4] {
+			case "metric-type":
+				typeOne[tokens[3]] = tokens[5] == "1"
+			case "metric":
+				metric[tokens[3]] = true
+			}
+		}
+		for _, source := range []string{"default-route", "static", "connected", "kernel", "bgp"} {
+			if typeOne[source] && !metric[source] {
+				report.errorf("%s: redistribute %s metric-type 1 needs redistribute %s metric", label, source, source)
 			}
 		}
 
@@ -717,6 +802,13 @@ func (c *Config) checkOSPF(report *Report, interfaces []string) {
 			for _, network := range area.collect("nssa-range") {
 				if network.options["hidden"] == "enable" && network.options["tag"] != "" {
 					report.errorf("%s: nssa-range %s cannot be both hidden and tagged", where, network.prefix)
+				}
+			}
+			for _, keyword := range []string{"range", "nssa-range", "stubnet"} {
+				for _, network := range area.collect(keyword) {
+					if prefix, err := netip.ParsePrefix(network.prefix); err == nil && prefix.Addr().Is4() != ipv4 {
+						report.errorf("%s: %s %s is not an %s prefix, %s carries %s only", where, keyword, network.prefix, carried, label, carried)
+					}
 				}
 			}
 
@@ -779,8 +871,11 @@ func (c *Config) checkLinkAuth(report *Report, family, label string, link *ospfL
 		case "network":
 			networkType = statement.Values[0]
 		case "neighbor":
+			address, _ := netip.ParseAddr(tokens[7])
+			if family == "ospf" && !address.Is4() {
+				report.errorf("%s: OSPFv2 neighbor %s must be an IPv4 address", label, tokens[7])
+			}
 			if family == "ospfv3" && (networkType == "non-broadcast" || networkType == "point-to-multipoint" || networkType == "") {
-				address, _ := netip.ParseAddr(tokens[7])
 				if !address.IsLinkLocalUnicast() {
 					report.errorf("%s: OSPFv3 neighbor %s must be link-local (fe80::/10)", label, tokens[7])
 				}

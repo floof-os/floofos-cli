@@ -14,26 +14,45 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 )
 
 const (
+	DefaultMaxRetry = 3
+	DefaultBanTime  = 600
+	DefaultFindTime = 600
+
+	telnetJail = "floofos-telnet"
+)
+
+var (
 	fail2banFloofLocal = "/etc/fail2ban/jail.d/floofos.local"
 	fail2banFloofBan   = "/etc/fail2ban/action.d/floofos-nftables.conf"
+	fail2banClient     = "fail2ban-client"
 )
 
 type fail2banSettings struct {
+	MaxRetry   int
+	BanTime    int
+	FindTime   int
+	Port       int
+	TelnetPort int
+}
+
+type LoginProtection struct {
+	Enabled  bool
 	MaxRetry int
 	BanTime  int
 	FindTime int
-	Port     int
 }
 
 func defaultFail2banSettings() fail2banSettings {
 	return fail2banSettings{
-		MaxRetry: 3,
-		BanTime:  600,
-		FindTime: 600,
+		MaxRetry: DefaultMaxRetry,
+		BanTime:  DefaultBanTime,
+		FindTime: DefaultFindTime,
 		Port:     managementPort(),
 	}
 }
@@ -46,29 +65,50 @@ func readFail2banSettings() fail2banSettings {
 		return settings
 	}
 
+	section := ""
+	telnetEnabled := false
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "maxretry"):
-			fmt.Sscanf(line, "maxretry = %d", &settings.MaxRetry)
-		case strings.HasPrefix(line, "bantime"):
-			fmt.Sscanf(line, "bantime = %d", &settings.BanTime)
-		case strings.HasPrefix(line, "findtime"):
-			fmt.Sscanf(line, "findtime = %d", &settings.FindTime)
-		case strings.HasPrefix(line, "port"):
-			fmt.Sscanf(line, "port = %d", &settings.Port)
+		if strings.HasPrefix(line, "[") {
+			section = strings.Trim(line, "[]")
+			continue
+		}
+
+		key, value, found := strings.Cut(line, "=")
+		if !found {
+			continue
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		number, err := strconv.Atoi(value)
+		if err != nil || number <= 0 {
+			if section == telnetJail && key == "enabled" {
+				telnetEnabled = value == "true"
+			}
+			continue
+		}
+
+		switch section + "." + key {
+		case "DEFAULT.maxretry":
+			settings.MaxRetry = number
+		case "DEFAULT.bantime":
+			settings.BanTime = number
+		case "DEFAULT.findtime":
+			settings.FindTime = number
+		case "sshd.port":
+			settings.Port = number
+		case telnetJail + ".port":
+			settings.TelnetPort = number
 		}
 	}
 
+	if !telnetEnabled {
+		settings.TelnetPort = 0
+	}
 	return settings
 }
 
-func writeFail2banJail(settings fail2banSettings) error {
-	if err := os.MkdirAll(filepath.Dir(fail2banFloofLocal), 0755); err != nil {
-		return fmt.Errorf("failed to create jail.d directory: %w", err)
-	}
-
-	jailConfig := fmt.Sprintf(`[DEFAULT]
+func fail2banJail(settings fail2banSettings) string {
+	jail := fmt.Sprintf(`[DEFAULT]
 banaction = floofos-nftables
 banaction_allports = floofos-nftables
 maxretry = %d
@@ -82,52 +122,78 @@ filter = sshd
 logpath = /var/log/auth.log
 `, settings.MaxRetry, settings.BanTime, settings.FindTime, settings.Port)
 
-	return os.WriteFile(fail2banFloofLocal, []byte(jailConfig), 0644)
+	if settings.TelnetPort > 0 {
+		jail += fmt.Sprintf(`
+[%s]
+enabled = true
+port = %d
+filter = pam-generic[_daemon=login]
+logpath = /var/log/auth.log
+`, telnetJail, settings.TelnetPort)
+	}
+
+	return jail
 }
 
-func writeFail2banAction() error {
-	if err := os.MkdirAll(filepath.Dir(fail2banFloofBan), 0755); err != nil {
-		return fmt.Errorf("failed to create action.d directory: %w", err)
-	}
-
-	nftCmd := "nft"
-	if DataplaneNamespaceReady() {
-		nftCmd = fmt.Sprintf("ip netns exec %s nft", dataplaneNamespace)
-	}
-
-	action := fmt.Sprintf(`[Definition]
+func fail2banAction() string {
+	return fmt.Sprintf(`[Definition]
 actionstart =
 actionstop =
 actioncheck =
-actionban = %s add element inet floofos <blset> { <ip> timeout <bantime>s }
-actionunban = %s delete element inet floofos <blset> { <ip> } || true
+actionban = ip netns exec %[1]s nft add element inet floofos <blset> { <ip> timeout <bantime>s }
+actionunban = ip netns exec %[1]s nft delete element inet floofos <blset> { <ip> } || true
 
 [Init]
 blset = blacklist4
 
 [Init?family=inet6]
 blset = blacklist6
-`, nftCmd, nftCmd)
+`, dataplaneNamespace)
+}
 
-	return os.WriteFile(fail2banFloofBan, []byte(action), 0644)
+func writeChanged(path, content string) (bool, error) {
+	if current, err := os.ReadFile(path); err == nil && string(current) == content {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(path, []byte(content), 0644)
+}
+
+func writeFail2banFiles(settings fail2banSettings) (bool, error) {
+	actionChanged, err := writeChanged(fail2banFloofBan, fail2banAction())
+	if err != nil {
+		return false, fmt.Errorf("failed to write the ban action: %w", err)
+	}
+	jailChanged, err := writeChanged(fail2banFloofLocal, fail2banJail(settings))
+	if err != nil {
+		return false, fmt.Errorf("failed to write the jail: %w", err)
+	}
+	return actionChanged || jailChanged, nil
+}
+
+func fail2banEnabled() bool {
+	return systemctl("is-enabled", "--quiet", "fail2ban.service") == nil
+}
+
+func ReadLoginProtection() LoginProtection {
+	settings := readFail2banSettings()
+	return LoginProtection{
+		Enabled:  fail2banEnabled(),
+		MaxRetry: settings.MaxRetry,
+		BanTime:  settings.BanTime,
+		FindTime: settings.FindTime,
+	}
 }
 
 func EnableFail2ban() error {
-	if _, err := exec.LookPath("fail2ban-client"); err != nil {
+	if _, err := exec.LookPath(fail2banClient); err != nil {
 		return fmt.Errorf("fail2ban not installed: %w", err)
 	}
 
-	if err := writeFail2banAction(); err != nil {
-		return fmt.Errorf("failed to create ban action: %w", err)
-	}
-
-	if err := writeFail2banJail(readFail2banSettings()); err != nil {
-		return fmt.Errorf("failed to create jail config: %w", err)
-	}
-
-	if !FirewallTableExists() {
-		fmt.Println("Warning: firewall is not enabled, bans cannot be enforced")
-		fmt.Println("Enable it with: set security firewall enable")
+	if _, err := writeFail2banFiles(readFail2banSettings()); err != nil {
+		return err
 	}
 
 	cmd := exec.Command("systemctl", "enable", "fail2ban.service")
@@ -158,100 +224,124 @@ func DisableFail2ban() error {
 }
 
 func fail2banActive() bool {
-	return exec.Command("systemctl", "is-active", "--quiet", "fail2ban.service").Run() == nil
+	return systemctl("is-active", "--quiet", "fail2ban.service") == nil
 }
 
-func GetFail2banStatus() (string, error) {
-	var output strings.Builder
-
-	cmd := exec.Command("systemctl", "is-active", "fail2ban.service")
-	serviceOutput, err := cmd.CombinedOutput()
-
-	status := strings.TrimSpace(string(serviceOutput))
-	if err != nil {
-		if status == "inactive" || status == "failed" {
-			output.WriteString("Fail2ban: disabled\n")
-			output.WriteString("\nTo enable: set security fail2ban enable\n")
-			return output.String(), nil
+func bannedAddresses(output string) []string {
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimLeft(line, "|`- \t")
+		if key, value, found := strings.Cut(trimmed, ":"); found && strings.TrimSpace(key) == "Banned IP list" {
+			return strings.Fields(value)
 		}
-		return "unknown", fmt.Errorf("failed to check status: %w", err)
 	}
+	return nil
+}
 
+func LoginProtectionStatus() string {
+	protection := ReadLoginProtection()
 	settings := readFail2banSettings()
 
-	output.WriteString("Fail2ban: enabled\n")
-	output.WriteString(fmt.Sprintf("Watched port: %d\n", settings.Port))
-	output.WriteString(fmt.Sprintf("Max retry: %d attempts\n", settings.MaxRetry))
-	output.WriteString(fmt.Sprintf("Ban time: %d seconds\n", settings.BanTime))
-	output.WriteString(fmt.Sprintf("Find time: %d seconds\n", settings.FindTime))
-	output.WriteString(fmt.Sprintf("Ban target: inet floofos blacklist (%s namespace)\n", activeNamespace()))
-
-	jailOutput, jailErr := exec.Command("fail2ban-client", "status", "sshd").CombinedOutput()
-	if jailErr == nil {
-		currentlyBanned := 0
-		totalBanned := 0
-
-		for _, line := range strings.Split(string(jailOutput), "\n") {
-			if strings.Contains(line, "Currently banned:") {
-				fmt.Sscanf(strings.TrimSpace(line), "|- Currently banned: %d", &currentlyBanned)
-			}
-			if strings.Contains(line, "Total banned:") {
-				fmt.Sscanf(strings.TrimSpace(line), "`- Total banned: %d", &totalBanned)
-			}
+	var out strings.Builder
+	state := "disabled"
+	if protection.Enabled {
+		state = "enabled"
+		if !fail2banActive() {
+			state = "enabled, not running"
 		}
+	}
+	out.WriteString(fmt.Sprintf("%-18s %s\n", "Login protection:", state))
+	out.WriteString(fmt.Sprintf("%-18s %d failed logins within %d seconds\n", "Ban after:", protection.MaxRetry, protection.FindTime))
+	out.WriteString(fmt.Sprintf("%-18s %d seconds\n", "Ban time:", protection.BanTime))
 
-		output.WriteString(fmt.Sprintf("Currently banned: %d IPs\n", currentlyBanned))
-		output.WriteString(fmt.Sprintf("Total banned: %d IPs\n", totalBanned))
+	services := fmt.Sprintf("ssh (port %d)", settings.Port)
+	jails := []string{"sshd"}
+	if settings.TelnetPort > 0 {
+		services += fmt.Sprintf(", telnet (port %d)", settings.TelnetPort)
+		jails = append(jails, telnetJail)
+	}
+	out.WriteString(fmt.Sprintf("%-18s %s\n", "Watched services:", services))
+
+	if !protection.Enabled || !fail2banActive() {
+		return out.String()
 	}
 
-	if !FirewallTableExists() {
-		output.WriteString("Warning: firewall is disabled, bans are not enforced\n")
+	banned := map[string]bool{}
+	for _, jail := range jails {
+		output, err := exec.Command(fail2banClient, "status", jail).CombinedOutput()
+		if err != nil {
+			continue
+		}
+		for _, address := range bannedAddresses(string(output)) {
+			banned[address] = true
+		}
 	}
 
-	return output.String(), nil
+	var addresses []string
+	for address := range banned {
+		addresses = append(addresses, address)
+	}
+	sort.Strings(addresses)
+
+	out.WriteString(fmt.Sprintf("%-18s %d\n", "Banned addresses:", len(addresses)))
+	for _, address := range addresses {
+		out.WriteString("  " + address + "\n")
+	}
+	return out.String()
 }
 
-func GetBannedIPs() (string, error) {
-	output, err := exec.Command("fail2ban-client", "status", "sshd").CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("failed to get banned IPs: %w\nOutput: %s", err, output)
+func checkProtectionValue(value, low, high int, name string) error {
+	if value < low || value > high {
+		return fmt.Errorf("%s must be between %d and %d", name, low, high)
+	}
+	return nil
+}
+
+func updateFail2ban(update func(*fail2banSettings)) error {
+	settings := readFail2banSettings()
+	update(&settings)
+
+	changed, err := writeFail2banFiles(settings)
+	if err != nil || !changed {
+		return err
 	}
 
-	return string(output), nil
+	return reloadFail2ban()
 }
 
 func SetMaxRetry(maxRetry int) error {
-	if maxRetry < 1 || maxRetry > 100 {
-		return fmt.Errorf("maxretry must be between 1 and 100")
-	}
-
-	settings := readFail2banSettings()
-	settings.MaxRetry = maxRetry
-
-	if err := writeFail2banJail(settings); err != nil {
+	if err := checkProtectionValue(maxRetry, 1, 100, "max-retry"); err != nil {
 		return err
 	}
-
-	return reloadFail2ban()
+	return updateFail2ban(func(settings *fail2banSettings) { settings.MaxRetry = maxRetry })
 }
 
 func SetBanTime(bantime int) error {
-	if bantime < 60 {
-		return fmt.Errorf("bantime must be at least 60 seconds")
-	}
-
-	settings := readFail2banSettings()
-	settings.BanTime = bantime
-
-	if err := writeFail2banJail(settings); err != nil {
+	if err := checkProtectionValue(bantime, 60, 604800, "ban-time"); err != nil {
 		return err
 	}
+	return updateFail2ban(func(settings *fail2banSettings) { settings.BanTime = bantime })
+}
 
-	return reloadFail2ban()
+func SetFindTime(findtime int) error {
+	if err := checkProtectionValue(findtime, 60, 86400, "find-time"); err != nil {
+		return err
+	}
+	return updateFail2ban(func(settings *fail2banSettings) { settings.FindTime = findtime })
+}
+
+func SetTelnetProtection(port int) error {
+	return updateFail2ban(func(settings *fail2banSettings) { settings.TelnetPort = port })
+}
+
+func SyncFail2ban() error {
+	if !fail2banEnabled() {
+		return nil
+	}
+	return updateFail2ban(func(settings *fail2banSettings) { settings.Port = managementPort() })
 }
 
 func UnbanIP(ip string) error {
-	cmd := exec.Command("fail2ban-client", "set", "sshd", "unbanip", ip)
+	cmd := exec.Command(fail2banClient, "set", "sshd", "unbanip", ip)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to unban IP: %w\nOutput: %s", err, output)
 	}
@@ -264,7 +354,7 @@ func reloadFail2ban() error {
 		return nil
 	}
 
-	cmd := exec.Command("fail2ban-client", "reload")
+	cmd := exec.Command(fail2banClient, "reload")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to reload fail2ban: %w\nOutput: %s", err, output)
 	}

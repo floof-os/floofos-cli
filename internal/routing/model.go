@@ -102,6 +102,18 @@ func (c *Config) PeerGroup(peer string) string {
 	return ""
 }
 
+func (c *Config) BGPNeighbors() []string {
+	var neighbors []string
+	for _, peer := range c.PeerNames() {
+		for _, statement := range c.Peers[peer] {
+			if statement.Leaf.Row.Key == "neighbors" {
+				neighbors = append(neighbors, statement.Values[0])
+			}
+		}
+	}
+	return neighbors
+}
+
 func (c *Config) RemoteAS(peer string) string {
 	for _, statement := range c.Peers[peer] {
 		if statement.Leaf.Row.Key == "asn" {
@@ -197,7 +209,7 @@ func objectKey(tokens []string) string {
 	case len(tokens) >= 5 && tokens[1] == "protocols" && tokens[2] == "bgp" &&
 		(tokens[3] == "peer" || tokens[3] == "peer-group"):
 		return tokens[4]
-	case len(tokens) >= 5 && tokens[1] == "routing-options" && (tokens[2] == "static" || tokens[2] == "mrt"):
+	case len(tokens) >= 5 && tokens[1] == "routing-options" && (tokens[2] == "static" || tokens[2] == "mrt" || tokens[2] == "bmp"):
 		return strings.Join(tokens[2:5], " ")
 	case len(tokens) >= 5 && tokens[1] == "protocols" && tokens[2] == "bfd" &&
 		(tokens[3] == "interface" || tokens[3] == "neighbor"):

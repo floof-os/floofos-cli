@@ -15,12 +15,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
-	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,8 +35,6 @@ import (
 	"github.com/floof-os/floofos-cli/internal/security"
 	"github.com/floof-os/floofos-cli/internal/snmp"
 	"github.com/floof-os/floofos-cli/internal/system"
-	ui "github.com/gizak/termui/v3"
-	"github.com/gizak/termui/v3/widgets"
 	"github.com/peterh/liner"
 	"golang.org/x/term"
 )
@@ -60,33 +60,25 @@ type User struct {
 	Username  string        `json:"username"`
 	Privilege UserPrivilege `json:"privilege"`
 	Created   string        `json:"created"`
+	Services  []string      `json:"services"`
 }
 
 type UserDatabase struct {
 	Users []User `json:"users"`
 }
 
-type InterfaceStats struct {
-	RxBytes       uint64
-	TxBytes       uint64
-	RxPackets     uint64
-	TxPackets     uint64
-	Drops         uint64
-	Errors        uint64
-	LinkSpeedGbps float64
-}
-
-const (
-	usersFile       = "/etc/floofctl/users.json"
-	configDir       = "/etc/floofctl"
-	auditLog        = "/var/log/floofctl/audit.log"
-	logConfFile     = "/etc/floofctl/log.conf"
-	bgpSyslogRule   = "/etc/rsyslog.d/49-floofos-bgp.conf"
-	tailVppFile     = "/etc/vpp/config/tail.vpp"
-	wireguardKeyDir = "/etc/floofos-config/wireguard"
+var (
+	usersFile  = "/etc/floofctl/users.json"
+	shadowFile = "/etc/shadow"
 )
 
-var pendingTailCommands = make(map[string]bool)
+const auditLog = "/var/log/floofctl/audit.log"
+
+var (
+	logConfFile     = "/etc/floofctl/log.conf"
+	bgpSyslogRule   = "/etc/rsyslog.d/49-floofos-bgp.conf"
+	wireguardKeyDir = "/etc/floofos-config/wireguard"
+)
 
 var completionTree = map[string][]string{
 	"_root_op": {
@@ -124,7 +116,6 @@ var completionTree = map[string][]string{
 		"disable",
 		"test",
 		"lcp",
-		"linux-cp",
 		"debug",
 		"dump",
 	},
@@ -135,8 +126,18 @@ var completionTree = map[string][]string{
 	},
 	"show running-config": {
 		"all",
+		"firewall",
 		"protocols",
 		"routing-options",
+	},
+	"show firewall": {
+		"control-plane",
+		"filter",
+		"interface",
+		"log",
+	},
+	"show firewall log": {
+		"last",
 	},
 	"show running-config protocols": {
 		"bfd",
@@ -170,14 +171,14 @@ var completionTree = map[string][]string{
 		"compare",
 		"ospf",
 		"ospfv3",
-		"protocol",
+		"protocols",
 		"resource",
 		"running-config",
 		"service",
 		"system",
 		"traffic",
 		"users",
-		"security",
+		"firewall",
 		"version",
 		"hardware-interfaces",
 		"runtime",
@@ -511,19 +512,32 @@ var completionTree = map[string][]string{
 		"commit",
 	},
 	"show system logging": {
-		"last",
-		"user",
-		"config",
+		"audit",
 		"commit",
+		"hosts",
+		"interface",
+		"last",
+		"login",
+		"routing",
+		"system",
 		"today",
+		"user",
+	},
+	"show system logging audit": {
+		"commit",
+		"config",
+		"last",
+		"today",
+		"user",
 	},
 	"show system logging last": {},
 	"show system logging user": {},
 	"show bgp": {
-		"summary",
-		"peer",
-		"neighbor",
+		"bmp",
 		"logging",
+		"neighbor",
+		"peer",
+		"summary",
 	},
 	"show bgp logging": {
 		"last",
@@ -538,40 +552,20 @@ var completionTree = map[string][]string{
 	"show traffic": {
 		"interface",
 	},
-	"show security": {
-		"firewall",
-		"fail2ban",
-	},
-	"show security firewall": {
-		"status",
-		"rules",
-		"counters",
-	},
 	"show service": {
 		"ssh",
 		"snmp",
+		"telnet",
 	},
 	"show service snmp": {
-		"status",
-		"config",
-		"statistics",
-	},
-	"show security fail2ban": {
-		"status",
-		"banned",
-	},
-	"show snmp": {
-		"status",
-		"config",
 		"statistics",
 	},
 	"set": {
+		"firewall",
 		"hostname",
-		"all",
 		"protocols",
 		"routing-options",
 		"system",
-		"security",
 		"service",
 		"interface",
 		"ip",
@@ -581,13 +575,19 @@ var completionTree = map[string][]string{
 	"set service": {
 		"ssh",
 		"snmp",
+		"telnet",
 	},
 	"set service ssh": {
-		"port",
-		"root-login",
-		"password-auth",
 		"listen-address",
-		"key",
+		"password-auth",
+		"port",
+		"rate-limit",
+		"root-login",
+	},
+	"set service telnet": {
+		"listen-address",
+		"port",
+		"rate-limit",
 	},
 	"set service ssh port": {
 		"<1-65535>",
@@ -604,11 +604,9 @@ var completionTree = map[string][]string{
 		"<ip-address>",
 	},
 	"set service snmp": {
-		"enable",
-		"disable",
 		"community",
-		"location",
 		"contact",
+		"location",
 	},
 	"set service snmp community": {
 		"<string>",
@@ -696,62 +694,47 @@ var completionTree = map[string][]string{
 		"debug",
 		"disabled",
 	},
-	"set all": {
-		"logging",
-	},
-	"set all logging": {
-		"enable",
-		"disable",
-	},
 	"set system": {
-		"time-zone",
-		"ntp",
 		"clock",
 		"logging",
+		"login",
+		"name-server",
+		"ntp",
+		"time-zone",
 	},
-	"set system time-zone": {},
+	"set system login": {
+		"protection",
+		"user",
+	},
+	"set system login protection": {
+		"ban-time",
+		"disable",
+		"enable",
+		"find-time",
+		"max-retry",
+	},
+	"set system login user": {},
+	"set system time-zone":  {},
+	"set system name-server": {
+		"<ip-address>",
+	},
 	"set system logging": {
+		"audit",
+		"host",
+		"routing",
+	},
+	"set system logging audit": {
 		"enable",
 		"disable",
-		"routing",
+	},
+	"set system logging host": {
+		"<ip-address>",
 	},
 	"set system logging routing": {
 		"enable",
 		"disable",
 	},
-	"set security": {
-		"firewall",
-		"fail2ban",
-		"rate-limit",
-	},
-	"set security firewall": {
-		"enable",
-		"disable",
-		"rule",
-	},
-	"set security firewall rule": {
-		"<name>",
-	},
-	"set security fail2ban": {
-		"enable",
-		"disable",
-		"maxretry",
-		"bantime",
-		"jail",
-	},
-	"set security rate-limit": {
-		"ssh",
-	},
-	"set snmp": {
-		"enable",
-		"disable",
-		"community",
-		"location",
-		"contact",
-		"polling-interval",
-	},
 	"create": {
-		"user",
 		"loopback",
 		"bridge-domain",
 		"bond",
@@ -764,10 +747,6 @@ var completionTree = map[string][]string{
 		"sub-interface",
 		"wireguard",
 	},
-	"create user": {
-		"password",
-	},
-	"delete user": {},
 	"create wireguard": {
 		"keypair",
 	},
@@ -783,16 +762,12 @@ var completionTree = map[string][]string{
 	"create vhost-user":    {},
 	"create memif":         {},
 	"delete": {
-		"user",
+		"firewall",
 		"hostname",
 		"system",
-		"security",
 		"service",
 		"loopback",
-		"bridge-domain",
 		"bond",
-		"vxlan",
-		"gre",
 		"tap",
 		"vhost-user",
 		"memif",
@@ -807,35 +782,45 @@ var completionTree = map[string][]string{
 	"delete wireguard keypair": {
 		"<name>",
 	},
-	"delete loopback":      {},
-	"delete bridge-domain": {},
-	"delete bond":          {},
-	"delete vxlan":         {},
-	"delete gre":           {},
-	"delete tap":           {},
-	"delete vhost-user":    {},
-	"delete memif":         {},
-	"delete hostname":      {},
+	"delete loopback":   {},
+	"delete bond":       {},
+	"delete tap":        {},
+	"delete vhost-user": {},
+	"delete memif":      {},
+	"delete hostname":   {},
 	"delete system": {
-		"time-zone",
 		"logging",
+		"login",
+		"name-server",
+		"ntp",
+		"time-zone",
 	},
-	"delete security": {
-		"firewall",
+	"delete system login": {
+		"protection",
+		"user",
 	},
-	"delete security firewall": {
-		"rule",
+	"delete system login protection": {
+		"ban-time",
+		"find-time",
+		"max-retry",
 	},
+	"delete system login user": {},
 	"delete service": {
 		"ssh",
 		"snmp",
+		"telnet",
 	},
 	"delete service ssh": {
-		"port",
-		"root-login",
-		"password-auth",
 		"listen-address",
-		"key",
+		"password-auth",
+		"port",
+		"rate-limit",
+		"root-login",
+	},
+	"delete service telnet": {
+		"listen-address",
+		"port",
+		"rate-limit",
 	},
 	"delete service snmp": {
 		"community",
@@ -975,7 +960,6 @@ func systemNow() time.Time {
 	return time.Now().In(systemZone())
 }
 
-var loginUsername = ""
 var hasUnsavedChanges = false
 
 var sessionExit = false
@@ -1074,24 +1058,6 @@ func isPasswordHash(value string) bool {
 	return cryptHashPattern.MatchString(value)
 }
 
-func hashPassword(plain string) string {
-	for _, attempt := range [][]string{
-		{"openssl", "passwd", "-6", "-stdin"},
-		{"mkpasswd", "-m", "sha-512", "-s"},
-	} {
-		cmd := exec.Command(attempt[0], attempt[1:]...)
-		cmd.Stdin = strings.NewReader(plain + "\n")
-		output, err := cmd.Output()
-		if err != nil {
-			continue
-		}
-		if hash := strings.TrimSpace(string(output)); hash != "" {
-			return hash
-		}
-	}
-	return "******"
-}
-
 func setUnixPassword(username, password string) error {
 	var cmd *exec.Cmd
 	if isPasswordHash(password) {
@@ -1104,7 +1070,7 @@ func setUnixPassword(username, password string) error {
 }
 
 func readShadowHash(username string) string {
-	data, err := os.ReadFile("/etc/shadow")
+	data, err := os.ReadFile(shadowFile)
 	if err != nil {
 		return ""
 	}
@@ -1137,36 +1103,24 @@ func readAuthorizedKeys(homeDir string) []string {
 	return keys
 }
 
-func redactPassword(command string) string {
-	if strings.Contains(command, "password") {
-		parts := strings.Fields(command)
-		for i, part := range parts {
-			if part == "password" && i+1 < len(parts) {
-				if isPasswordHash(parts[i+1]) {
-					continue
-				}
-				parts[i+1] = hashPassword(strings.Trim(parts[i+1], "\""))
-			}
-		}
-		return strings.Join(parts, " ")
-	}
-	return command
-}
-
 func main() {
 	cliSession := "0"
-	loginUser := ""
-	sshClient := ""
+	singleCommand := ""
 	confirmRollback := false
+	eventDaemon := false
 
 	args := []string{}
-	for _, arg := range os.Args[1:] {
+	for index := 1; index < len(os.Args); index++ {
+		arg := os.Args[index]
 		if arg == "--confirm-rollback" {
 			confirmRollback = true
+		} else if arg == "--eventd" {
+			eventDaemon = true
+		} else if arg == "-c" && index+1 < len(os.Args) {
+			index++
+			singleCommand = os.Args[index]
 		} else if strings.HasPrefix(arg, "--cli-session=") {
 			cliSession = strings.TrimPrefix(arg, "--cli-session=")
-		} else if strings.HasPrefix(arg, "--login-user=") {
-			loginUser = strings.TrimPrefix(arg, "--login-user=")
 		} else if strings.HasPrefix(arg, "--ssh-client=") {
 			sshClient = strings.TrimPrefix(arg, "--ssh-client=")
 		} else {
@@ -1174,25 +1128,42 @@ func main() {
 		}
 	}
 	os.Args = append([]string{os.Args[0]}, args...)
-	loginUsername = loginUser
+
+	if eventDaemon {
+		runEventDaemon()
+		return
+	}
 
 	if err := initAuditLog(); err != nil {
-		fmt.Printf("Warning: Could not initialize audit log: %v\n", err)
+		fmt.Printf("warning: could not initialize audit log: %v\n", err)
 	}
 
 	loadHostname()
+	routing.SystemDescription = "FloofOS " + floofosRelease()
 
 	var err error
 	currentUser, err = getCurrentUserInfo()
-	if err != nil && !confirmRollback {
-		fmt.Printf("Warning: Could not load user info: %v\n", err)
-		auditLogWarn(fmt.Sprintf("Failed to load user info: %v", err))
-	} else if err == nil && !confirmRollback {
-		auditLogInfo("Logged in")
+	if currentUser == nil {
+		fmt.Printf("error: %v\n", err)
+		os.Exit(1)
 	}
 
-	if currentUser == nil {
-		currentUser = &User{Username: promptUsername(), Privilege: PrivilegeAdmin}
+	if !confirmRollback {
+		if err != nil {
+			fmt.Printf("warning: could not load user info: %v\n", err)
+			auditLogWarn(fmt.Sprintf("Failed to load user info: %v", err))
+		}
+
+		loginService, telnetHost = sessionService()
+		if !serviceAllowed(currentUser, loginService) {
+			fmt.Printf("error: user %s may not log in via %s\n", currentUser.Username, loginService)
+			auditLogWarn(fmt.Sprintf("Login via %s denied", loginService))
+			logEvent(facilityAuth, severityWarning, "LOGIN_DENIED", "user %s %s, %s is not an allowed service of this user", currentUser.Username, sessionLabel(), loginService)
+			os.Exit(1)
+		}
+
+		auditLogInfo("Logged in")
+		logLogin()
 	}
 
 	if confirmRollback {
@@ -1201,65 +1172,36 @@ func main() {
 		return
 	}
 
+	ignoreJobControl()
 	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
-		for range sigChan {
+		for received := range sigChan {
+			if received == syscall.SIGHUP {
+				auditLogInfo("Disconnected")
+				logLogout("disconnected")
+				os.Exit(0)
+			}
 		}
 	}()
 
+	if singleCommand != "" {
+		status := runSingleCommand(singleCommand)
+		logLogout("logged out")
+		os.Exit(status)
+	}
+
 	if cliSession != "1" {
-		floofVersion := "FloofOS-1.0"
-		if versionData, err := os.ReadFile("/etc/floofos-version"); err == nil {
-			floofVersion = strings.TrimSpace(string(versionData))
-		}
-
-		fmt.Println("   ______          ___ ____  ____")
-		fmt.Println("  / __/ /__  ___  / _// __ \\/ __/")
-		fmt.Println(" / _// / _ \\/ _ \\/ _// /_/ /\\ \\  ")
-		fmt.Println("/_/ /_/\\___/\\___/_/  \\____/___/  ")
-		fmt.Printf("--- %s  https://floofos.io\n", floofVersion)
-
-		if loginUser == "" {
-			loginUser = os.Getenv("USER")
-		}
-		if loginUser == "" {
-			loginUser = "unknown"
-		}
-
-		var loginMethod string
-		if sshClient != "" {
-			parts := strings.Split(sshClient, " ")
-			if len(parts) >= 1 {
-				loginMethod = fmt.Sprintf("SSH from %s", parts[0])
-			} else {
-				loginMethod = "SSH"
-			}
-		} else {
-			loginMethod = "Console"
-		}
-
-		lastLoginCmd := exec.Command("bash", "-c", fmt.Sprintf("last -1 %s 2>/dev/null | head -1 | awk '{print $4, $5, $6, $7}'", loginUser))
-		lastLoginOutput, _ := lastLoginCmd.Output()
-		lastLogin := strings.TrimSpace(string(lastLoginOutput))
-		if lastLogin == "" || strings.Contains(lastLogin, "Never") || strings.Contains(lastLogin, "wtmp") || strings.Contains(lastLogin, "still") {
-			lastLoginCmd2 := exec.Command("bash", "-c", fmt.Sprintf("lastlog -u %s 2>/dev/null | tail -1 | awk '{print $4, $5, $6, $7}'", loginUser))
-			lastLoginOutput2, _ := lastLoginCmd2.Output()
-			lastLogin = strings.TrimSpace(string(lastLoginOutput2))
-			if lastLogin == "" || strings.Contains(lastLogin, "Never") {
-				lastLogin = "First login"
-			}
-		}
-
-		fmt.Printf("Welcome %s (%s) Last login: %s\n", loginUser, loginMethod, lastLogin)
+		fmt.Println(loginBanner(currentUser.Username))
 	}
 
 	if err := system.RunFirstBootSetup(); err != nil {
-		fmt.Printf("Warning: First boot setup error: %v\n", err)
+		fmt.Printf("warning: first boot setup error: %v\n", err)
 	}
 
 	if useInstantHelp {
 		runWithInstantHelp()
+		logLogout("logged out")
 		return
 	}
 
@@ -1319,7 +1261,7 @@ func main() {
 			continue
 		}
 
-		auditLogCmd(redactPassword(input))
+		auditLogCmd(redactSecrets(input))
 
 		needRestart := processCommand(input, line)
 		if sessionExit {
@@ -1336,6 +1278,7 @@ func main() {
 	}
 
 	line.Close()
+	logLogout("logged out")
 }
 
 func runWithInstantHelp() {
@@ -1378,7 +1321,7 @@ func runWithInstantHelp() {
 			continue
 		}
 
-		auditLogCmd(redactPassword(input))
+		auditLogCmd(redactSecrets(input))
 
 		needRestart := processCommandInstantHelp(input)
 		if sessionExit {
@@ -1391,8 +1334,8 @@ func runWithInstantHelp() {
 }
 
 func leaveConfigurationMode() {
-	if configSession.Count() > 0 || hasUnsavedChanges {
-		fmt.Printf("You have %d uncommitted changes. Commit before exit? (Y/N/Cancel): ", configSession.Count())
+	if pendingChangeCount() > 0 || hasUnsavedChanges {
+		fmt.Printf("You have %d uncommitted changes. Commit before exit? (Y/N/Cancel): ", pendingChangeCount())
 
 		reader := bufio.NewReader(os.Stdin)
 		response, _ := reader.ReadString('\n')
@@ -1401,7 +1344,7 @@ func leaveConfigurationMode() {
 		case "Y", "YES":
 			fmt.Println("Committing configuration...")
 			executeFloofOS("commit")
-			if configSession.Count() > 0 {
+			if pendingChangeCount() > 0 {
 				fmt.Println("Commit failed, staying in configuration mode")
 				return
 			}
@@ -1409,6 +1352,10 @@ func leaveConfigurationMode() {
 			configSession.Discard()
 			hasUnsavedChanges = false
 			fmt.Println("Configuration changes discarded")
+			if len(pendingVPPCommands()) > 0 {
+				fmt.Println("note: VPP commands that already ran stay active until the next reboot")
+			}
+			pendingVPPChanges = nil
 		default:
 			fmt.Println("Cancelled. Staying in configuration mode")
 			return
@@ -1421,8 +1368,8 @@ func leaveConfigurationMode() {
 }
 
 func requestSessionExit() bool {
-	if configSession.Count() > 0 || hasUnsavedChanges {
-		fmt.Printf("You have %d uncommitted changes. Exit anyway? (Y/N): ", configSession.Count())
+	if pendingChangeCount() > 0 || hasUnsavedChanges {
+		fmt.Printf("You have %d uncommitted changes. Exit anyway? (Y/N): ", pendingChangeCount())
 		reader := bufio.NewReader(os.Stdin)
 		response, _ := reader.ReadString('\n')
 		if strings.TrimSpace(strings.ToUpper(response)) != "Y" {
@@ -1432,6 +1379,7 @@ func requestSessionExit() bool {
 	}
 
 	auditLogInfo("Logged out")
+	logLogout("logged out")
 	sessionExit = true
 	fmt.Println()
 	return false
@@ -1444,6 +1392,11 @@ func processCommandInstantHelp(input string) bool {
 	}
 
 	cmd := strings.ToLower(args[0])
+
+	if !applyingCommit && !commandPermitted(args) {
+		fmt.Println(permissionDenied())
+		return false
+	}
 
 	if cmd == "exit" || cmd == "end" || cmd == "quit" || cmd == "q" {
 		if len(args) > 1 {
@@ -1475,16 +1428,16 @@ func processCommandInstantHelp(input string) bool {
 			return false
 		}
 		if currentMode == OperationalMode {
-			fmt.Println("Error: Enter configuration mode first")
+			fmt.Println("error: enter configuration mode first")
 			return false
 		}
 		if currentUser != nil && currentUser.Privilege < PrivilegeAdmin {
-			fmt.Println("Error: Admin privilege required")
+			fmt.Println("error: admin privilege required")
 			return false
 		}
 		err := system.RunInstall()
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
+			fmt.Printf("error: %v\n", err)
 		}
 		return true
 	}
@@ -1494,19 +1447,14 @@ func processCommandInstantHelp(input string) bool {
 			fmt.Printf("unknown input `%s?'\n", args[2])
 			return false
 		}
-		fmt.Print("Reboot system? (Y/N): ")
-		reader := bufio.NewReader(os.Stdin)
-		response, _ := reader.ReadString('\n')
-		response = strings.TrimSpace(strings.ToUpper(response))
-		if response == "Y" || response == "YES" {
-			fmt.Println("Rebooting...")
-			exec.Command("systemctl", "reboot").Run()
-		}
+		rebootSystem(func() (string, error) {
+			return bufio.NewReader(os.Stdin).ReadString('\n')
+		})
 		return false
 	}
 
 	if currentMode == OperationalMode && cmd != "show" && cmd != "configure" && cmd != "help" && cmd != "ping" && cmd != "traceroute" && cmd != "system" && cmd != "start" && cmd != "clear" {
-		fmt.Println("Error: Only 'show' commands allowed in operational mode")
+		fmt.Println("error: only 'show' commands allowed in operational mode")
 		return false
 	}
 
@@ -1578,6 +1526,11 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
+	if len(args) == 3 && args[0] == "show" && args[1] == "running-config" && args[2] == "firewall" {
+		printWithPager(strings.TrimSuffix(firewallRunningConfig(), "!\n"))
+		return false
+	}
+
 	line := strings.Join(args, " ")
 
 	if cmd == "system" || (len(args) >= 3 && args[0] == "set" && args[1] == "system") || (len(args) >= 3 && args[0] == "show" && args[1] == "system" && args[2] == "time") {
@@ -1585,68 +1538,8 @@ func processCommandInstantHelp(input string) bool {
 		return false
 	}
 
-	if cmd == "dns" && len(args) >= 2 && args[1] == "name-server" {
-		handleDNSCommand(args)
-		return false
-	}
-
-	if isIpRouteCommand(args) {
-		handleIpRouteCommand(args)
-		return false
-	}
-
-	if isMplsCommand(args) {
-		handleMplsCommand(args)
-		return false
-	}
-
-	if isSrv6Command(args) {
-		handleSrv6Command(args)
-		return false
-	}
-
-	if isWireguardCommand(args) {
-		handleWireguardCommand(args)
-		return false
-	}
-
-	if isGreCommand(args) {
-		handleGreCommand(args)
-		return false
-	}
-
-	if isIpsecCommand(args) {
-		handleIpsecCommand(args)
-		return false
-	}
-
-	if isIpipCommand(args) {
-		handleIpipCommand(args)
-		return false
-	}
-
-	if isIkev2Command(args) {
-		handleIkev2Command(args)
-		return false
-	}
-
-	if isL3xcCommand(args) {
-		handleL3xcCommand(args)
-		return false
-	}
-
-	if isL2Command(args) {
-		handleL2Command(args)
-		return false
-	}
-
-	if isQosCommand(args) {
-		handleQosCommand(args)
-		return false
-	}
-
-	if isPolicerCommand(args) {
-		handlePolicerCommand(args)
+	if isVPPConfigCommand(args) {
+		runVPPConfigCommand(args)
 		return false
 	}
 
@@ -1703,12 +1596,16 @@ func completer(line string) []string {
 		words = append(expanded, words[len(words)-1])
 	}
 
-	if len(words) > 1 && !commandAllowedInCurrentMode(words[0]) {
+	if len(words) > 1 && (!commandAllowedInCurrentMode(words[0]) || !verbPermitted(words[0])) {
 		return nil
 	}
 
-	if len(words) >= 3 && (words[0] == "set" || words[0] == "delete") && isRoutingNamespace(words[1]) {
-		candidates := routing.Complete(words, routingExisting(), dataplaneInterfaces())
+	if len(words) >= 3 && (words[0] == "set" || words[0] == "delete") && (isRoutingNamespace(words[1]) || words[1] == "firewall") {
+		interfaces := dataplaneInterfaces()
+		if words[1] == "firewall" {
+			interfaces = vppInterfaceNames()
+		}
+		candidates := routing.Complete(words, routingExisting(), interfaces)
 		return prefixMatches(words[:len(words)-1], candidates, words[len(words)-1])
 	}
 
@@ -1720,17 +1617,19 @@ func completer(line string) []string {
 	}
 
 	if len(words) == 0 {
-		return completionTree[rootKey]
+		return permittedVerbs(mergeWords(completionTree[rootKey], vppRootWords()))
 	}
 
 	var contextKey string
 	var prefix string
 	var prefixWords []string
+	var vppCandidates []string
 
 	if len(words) == 1 {
 		contextKey = rootKey
 		prefix = words[0]
 		prefixWords = []string{}
+		vppCandidates = permittedVerbs(vppRootWords())
 	} else {
 		for i := len(words) - 1; i >= 1; i-- {
 			tryKey := strings.Join(words[:i], " ")
@@ -1747,15 +1646,26 @@ func completer(line string) []string {
 				contextKey = words[0]
 				prefix = words[len(words)-1]
 				prefixWords = words[:len(words)-1]
-			} else {
-				return nil
 			}
+		}
+
+		if found, matched := vppCompletions(words[:len(words)-1]); matched {
+			vppCandidates = found
+			if contextKey != strings.Join(words[:len(words)-1], " ") {
+				contextKey = ""
+			}
+			prefix = words[len(words)-1]
+			prefixWords = words[:len(words)-1]
+		}
+
+		if contextKey == "" && len(vppCandidates) == 0 {
+			return nil
 		}
 	}
 
-	candidates, exists := completionTree[contextKey]
-	if !exists {
-		return nil
+	candidates := completionTree[contextKey]
+	if contextKey == rootKey {
+		candidates = permittedVerbs(candidates)
 	}
 
 	if contextKey == "show bgp peer" || contextKey == "clear bgp peer" {
@@ -1765,20 +1675,40 @@ func completer(line string) []string {
 		}
 	}
 
+	if (contextKey == "show wireguard keypair" || contextKey == "delete wireguard keypair") && len(words) == 4 {
+		candidates = wireguardKeypairNames()
+	}
+
 	if contextKey == "set system time-zone" && len(words) == 4 {
 		return prefixMatches(prefixWords, timezoneCompletions(prefix), prefix)
 	}
 
-	if contextKey == "delete user" && len(words) == 3 {
-		candidates = listCLIUsernames()
+	if (contextKey == "set system login user" || contextKey == "delete system login user") && len(words) == 5 {
+		candidates = loginUsernames()
 	}
 
 	if contextKey == "show system logging user" && len(words) == 5 {
 		candidates = listAuditLogUsernames()
 	}
 
-	if len(words) >= 6 && words[0] == "create" && words[1] == "user" && words[3] == "password" {
-		candidates = []string{"ssh-key"}
+	if len(words) == 6 && (words[0] == "set" || words[0] == "delete") && words[1] == "system" && words[2] == "login" && words[3] == "user" {
+		candidates = []string{"class", "password", "service", "ssh-key"}
+		prefix = words[len(words)-1]
+		prefixWords = words[:len(words)-1]
+	}
+
+	if len(words) == 7 && words[1] == "system" && words[2] == "login" && words[3] == "user" && (words[5] == "class" || words[5] == "service") {
+		candidates = nil
+		if words[0] == "set" && words[5] == "class" {
+			for _, class := range loginClasses {
+				candidates = append(candidates, class.name)
+			}
+		}
+		if words[5] == "service" {
+			for _, service := range loginServices {
+				candidates = append(candidates, service.name)
+			}
+		}
 		prefix = words[len(words)-1]
 		prefixWords = words[:len(words)-1]
 	}
@@ -1795,7 +1725,7 @@ func completer(line string) []string {
 		prefixWords = words[:len(words)-1]
 	}
 
-	return prefixMatches(prefixWords, candidates, prefix)
+	return prefixMatches(prefixWords, mergeWords(candidates, vppCandidates), prefix)
 }
 
 func prefixMatches(prefixWords []string, candidates []string, prefix string) []string {
@@ -1833,26 +1763,15 @@ func getPrompt() string {
 	return fmt.Sprintf("%s@%s> ", promptUsername(), hostname)
 }
 
-func promptUsername() string {
-	if loginUsername != "" {
-		return loginUsername
-	}
-
-	for _, key := range []string{"FLOOFCTL_REAL_USER", "SUDO_USER", "USER", "LOGNAME"} {
-		if value := os.Getenv(key); value != "" {
-			return value
-		}
-	}
-
-	return "floof"
-}
-
 func showCompare() {
 	if !configSession.Open() {
 		return
 	}
 
 	compare := configSession.Compare()
+	for _, command := range pendingVPPCommands() {
+		compare += "+  " + command + "\n"
+	}
 	if compare == "" {
 		return
 	}
@@ -1860,12 +1779,16 @@ func showCompare() {
 	printWithPager(compare)
 }
 
+func pendingChangeCount() int {
+	return configSession.Count() + len(pendingVPPCommands())
+}
+
 func configMarker() string {
 	if !configSession.Open() {
 		return "[.]"
 	}
 
-	count := configSession.Count()
+	count := pendingChangeCount()
 	if count == 0 {
 		return "[.]"
 	}
@@ -1906,7 +1829,7 @@ func stageConfigStatement(line string) bool {
 		return false
 	}
 
-	if !config.IsConfigStatement(line) {
+	if !config.IsConfigStatement(line) || runsImmediately(config.Tokenize(line)) {
 		return false
 	}
 
@@ -1914,7 +1837,8 @@ func stageConfigStatement(line string) bool {
 		configSession.Begin(renderRunningConfig())
 	}
 
-	if routing.IsRoutingStatement(line) {
+	tokens := config.Tokenize(line)
+	if routing.IsGrammar(tokens) {
 		stageRoutingStatement(line)
 		return true
 	}
@@ -1924,9 +1848,27 @@ func stageConfigStatement(line string) bool {
 		return true
 	}
 
-	configSession.Stage(line)
-	hasUnsavedChanges = configSession.Count() > 0
+	candidate := configSession.Candidate()
+	switch {
+	case tokens[0] != "delete" || len(config.Remove(candidate, line)) != len(candidate):
+		configSession.Stage(line)
+	case !isFloofOSHelpTopic(tokens) && isVPPConfigCommand(tokens):
+		configSession.Replace(config.Apply(candidate, line))
+	default:
+		fmt.Println("warning: statement not found")
+	}
+	hasUnsavedChanges = pendingChangeCount() > 0
 	return true
+}
+
+func runsImmediately(tokens []string) bool {
+	switch {
+	case len(tokens) >= 3 && (tokens[0] == "create" || tokens[0] == "delete") && tokens[1] == "wireguard" && tokens[2] == "keypair":
+		return true
+	case len(tokens) >= 3 && tokens[0] == "set" && tokens[1] == "system" && tokens[2] == "clock":
+		return true
+	}
+	return false
 }
 
 func statementRank(statement string) int {
@@ -1935,11 +1877,9 @@ func statementRank(statement string) int {
 		rank   int
 	}{
 		{"set hostname", 30},
+		{"set system login", 40},
 		{"set system", 32},
-		{"create user", 40},
-		{"set service ssh key", 45},
 		{"set service", 50},
-		{"set security", 60},
 	}
 
 	for _, entry := range ranks {
@@ -2037,7 +1977,7 @@ func inspectHelp(prefix string) helpLevel {
 
 func validateStatement(statement string) (string, bool) {
 	tokens := config.Tokenize(statement)
-	if routing.IsRouting(tokens) {
+	if routing.IsGrammar(tokens) {
 		if _, err := routing.Parse(statement); err != nil {
 			return err.Error(), false
 		}
@@ -2046,6 +1986,10 @@ func validateStatement(statement string) (string, bool) {
 
 	if len(tokens) < 2 || !isFloofOSHelpTopic(tokens) {
 		return "", true
+	}
+
+	if problem := statementValueProblem(tokens); problem != "" {
+		return problem, false
 	}
 
 	for position := 1; position < len(tokens); position++ {
@@ -2073,6 +2017,20 @@ func validateStatement(statement string) (string, bool) {
 	return "", true
 }
 
+func statementValueProblem(tokens []string) string {
+	switch {
+	case len(tokens) == 3 && tokens[0] == "set" && tokens[1] == "hostname":
+		return hostnameProblem(tokens[2])
+	case len(tokens) >= 4 && tokens[1] == "system" && tokens[2] == "login":
+		return loginStatementProblem(tokens)
+	case len(tokens) == 5 && tokens[0] == "set" && tokens[1] == "service" && tokens[2] == "snmp" && tokens[3] == "community":
+		if err := snmp.ValidateCommunity(strings.Trim(tokens[4], "\"")); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
 func statementIsIncomplete(tokens []string) bool {
 	level := inspectHelp(strings.Join(tokens, " "))
 
@@ -2087,7 +2045,7 @@ func statementIsIncomplete(tokens []string) bool {
 	return len(level.keywords) > 0 || level.expectsValue
 }
 
-func validateCandidate(statements []string) bool {
+func validateCandidate(statements []string, checkOnly bool) bool {
 	failed := 0
 
 	for _, statement := range statements {
@@ -2098,7 +2056,16 @@ func validateCandidate(statements []string) bool {
 		}
 	}
 
-	if failed == 0 && routingPending(configSession.Candidate()) && !checkRouting(configSession.Candidate()) {
+	for _, problem := range candidateProblems(configSession.Candidate()) {
+		fmt.Printf("error: %s\n", problem)
+		failed++
+	}
+
+	if failed == 0 && routingPending(configSession.Candidate()) && !checkRouting(configSession.Candidate(), checkOnly) {
+		failed++
+	}
+
+	if failed == 0 && !checkFirewall(configSession.Candidate()) {
 		failed++
 	}
 
@@ -2110,20 +2077,51 @@ func validateCandidate(statements []string) bool {
 	return true
 }
 
-func statementIsInteractive(statement string) bool {
-	tokens := strings.Fields(statement)
-	return len(tokens) >= 4 &&
-		tokens[0] == "set" && tokens[1] == "security" &&
-		tokens[2] == "firewall" && tokens[3] == "rule"
+func candidateProblems(candidate []string) []string {
+	var problems []string
+	transports := map[string]string{}
+	var sources []string
+	snmpCommunity := false
+	var snmpOptions []string
+	telnetEnabled := false
+	var telnetOptions []string
+
+	for _, statement := range candidate {
+		tokens := config.Tokenize(statement)
+		switch {
+		case len(tokens) == 7 && tokens[1] == "system" && tokens[2] == "logging" && tokens[3] == "host" && tokens[5] == "transport":
+			transports[tokens[4]] = tokens[6]
+		case len(tokens) == 7 && tokens[1] == "system" && tokens[2] == "logging" && tokens[3] == "host" && tokens[5] == "source-address":
+			sources = append(sources, tokens[4])
+		case len(tokens) >= 5 && tokens[0] == "set" && tokens[1] == "service" && tokens[2] == "snmp":
+			if tokens[3] == "community" {
+				snmpCommunity = true
+			} else {
+				snmpOptions = append(snmpOptions, tokens[3])
+			}
+		case len(tokens) == 3 && tokens[0] == "set" && tokens[1] == "service" && tokens[2] == "telnet":
+			telnetEnabled = true
+		case len(tokens) == 5 && tokens[0] == "set" && tokens[1] == "service" && tokens[2] == "telnet":
+			telnetOptions = append(telnetOptions, tokens[3])
+		}
+	}
+
+	for _, host := range sources {
+		if transports[host] == "tcp" {
+			problems = append(problems, fmt.Sprintf("system logging host %s: source-address only works with transport udp", host))
+		}
+	}
+	if len(snmpOptions) > 0 && !snmpCommunity {
+		problems = append(problems, fmt.Sprintf("service snmp %s needs a community, set service snmp community <STRING> to enable the agent", snmpOptions[0]))
+	}
+	if len(telnetOptions) > 0 && !telnetEnabled {
+		problems = append(problems, fmt.Sprintf("service telnet %s has no effect while telnet is disabled, set service telnet to enable it", telnetOptions[0]))
+	}
+	return append(problems, loginProblems(configSession.Active(), candidate)...)
 }
 
 func applyStatement(statement string) (string, bool) {
 	lastCommandFailed = false
-
-	if statementIsInteractive(statement) {
-		processCommandInstantHelp(statement)
-		return "", !lastCommandFailed
-	}
 
 	output := captureOutput(func() { processCommandInstantHelp(statement) })
 
@@ -2149,6 +2147,7 @@ var commitConfirmFile = "/var/lib/floofctl/commit-confirm.json"
 
 type commitConfirmState struct {
 	Statements []string `json:"statements"`
+	Tail       []string `json:"tail"`
 	Deadline   string   `json:"deadline"`
 	User       string   `json:"user"`
 }
@@ -2207,8 +2206,8 @@ func deleteFormFor(statement string) (string, bool) {
 func objectPrefix(statement string) string {
 	tokens := strings.Fields(statement)
 
-	if len(tokens) >= 3 && tokens[0] == "create" && tokens[1] == "user" {
-		return strings.Join(tokens[:3], " ")
+	if len(tokens) >= 5 && tokens[0] == "set" && tokens[1] == "system" && tokens[2] == "login" && tokens[3] == "user" {
+		return strings.Join(tokens[:5], " ")
 	}
 
 	return ""
@@ -2263,8 +2262,16 @@ func orderedStatements(changes []config.Change, target []string) ([]string, []st
 		}
 	}
 
+	position := map[string]int{}
+	for index, statement := range target {
+		position[config.Normalize(statement)] = index
+	}
 	sort.SliceStable(updates, func(i, j int) bool {
-		return statementRank(updates[i]) < statementRank(updates[j])
+		first, second := statementRank(updates[i]), statementRank(updates[j])
+		if first != second {
+			return first < second
+		}
+		return first == 70 && position[updates[i]] < position[updates[j]]
 	})
 
 	return append(pending, updates...), unsupported
@@ -2295,7 +2302,7 @@ func warnAbsentInterfaceConfig() {
 		return
 	}
 
-	fmt.Printf("Warning: this commit drops %d saved lines for interfaces that are not present:\n", len(dropped))
+	fmt.Printf("warning: this commit drops %d saved lines for interfaces that are not present:\n", len(dropped))
 	for _, line := range dropped {
 		fmt.Printf("  %s\n", line)
 	}
@@ -2320,6 +2327,7 @@ func scheduleCommitConfirm(minutes int) error {
 
 	state := commitConfirmState{
 		Statements: statements,
+		Tail:       append([]string{}, readTailJournal()...),
 		Deadline:   systemNow().Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339),
 		User:       promptUsername(),
 	}
@@ -2395,6 +2403,7 @@ func runCommitConfirmRollback() {
 
 	os.Remove(commitConfirmFile)
 	auditLogWarn(fmt.Sprintf("Commit confirmation from %s expired, rolling back", state.User))
+	logEvent(facilityUser, severityWarning, "COMMIT_CONFIRM_EXPIRED", "commit by %s was not confirmed before %s, restoring the previous configuration", state.User, state.Deadline)
 
 	changes := config.Diff(renderRunningConfig(), state.Statements)
 	pending, unsupported := orderedStatements(changes, state.Statements)
@@ -2405,13 +2414,19 @@ func runCommitConfirmRollback() {
 
 	applyRouting(state.Statements)
 
+	if state.Tail != nil && strings.Join(state.Tail, "\n") != strings.Join(readTailJournal(), "\n") {
+		writeTailJournal(state.Tail)
+		fmt.Println("warning: VPP commands saved by the unconfirmed commit stay active until the next reboot")
+	}
+
 	applyingCommit = true
 	for _, statement := range pending {
-		if !routing.IsRoutingStatement(statement) {
+		if !routing.IsGrammar(config.Tokenize(statement)) {
 			applyStatement(statement)
 		}
 	}
 	applyingCommit = false
+	applyFirewall(state.Statements)
 
 	executeFloofOS("commit")
 	auditLogCommit("Rolled back to the configuration before the unconfirmed commit")
@@ -2430,7 +2445,7 @@ func commitCheck() {
 		return
 	}
 
-	if validateCandidate(pending) {
+	if validateCandidate(pending, true) {
 		fmt.Println("configuration check succeeds")
 	}
 }
@@ -2448,7 +2463,7 @@ func applyCandidate() bool {
 		return true
 	}
 
-	if !validateCandidate(pending) {
+	if !validateCandidate(pending, false) {
 		return false
 	}
 
@@ -2461,12 +2476,18 @@ func applyCandidate() bool {
 
 	failed := 0
 	for _, statement := range pending {
-		if routing.IsRoutingStatement(statement) {
+		if routing.IsGrammar(config.Tokenize(statement)) {
 			continue
 		}
 
 		output, ok := applyStatement(statement)
 		if ok {
+			for _, outputLine := range strings.Split(output, "\n") {
+				trimmed := strings.TrimSpace(outputLine)
+				if strings.HasPrefix(strings.ToLower(trimmed), "warning:") {
+					fmt.Printf("warning: %s\n  %s\n", statement, strings.TrimSpace(trimmed[len("warning:"):]))
+				}
+			}
 			continue
 		}
 
@@ -2494,6 +2515,11 @@ func processCommand(line string, liner *liner.State) bool {
 	}
 
 	cmd := args[0]
+
+	if !commandPermitted(args) {
+		fmt.Println(permissionDenied())
+		return false
+	}
 
 	isFloofOSHelp := false
 	if strings.HasSuffix(line, " ?") {
@@ -2535,24 +2561,24 @@ func processCommand(line string, liner *liner.State) bool {
 			return false
 		}
 		if currentMode == OperationalMode {
-			fmt.Println("Error: 'system install' requires configuration mode")
+			fmt.Println("error: 'system install' requires configuration mode")
 			fmt.Println("Use 'configure' to enter configuration mode first")
 			return false
 		}
 		if currentUser.Privilege < PrivilegeAdmin {
-			fmt.Println("Error: Admin privilege required for system installation")
+			fmt.Println("error: admin privilege required for system installation")
 			return false
 		}
 		liner.Close()
 		err := system.RunInstall()
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
+			fmt.Printf("error: %v\n", err)
 		}
 		return true
 	}
 
 	if currentMode == OperationalMode && cmd != "show" && cmd != "configure" && cmd != "help" && cmd != "ping" && cmd != "traceroute" && cmd != "system" && cmd != "start" && cmd != "clear" {
-		fmt.Println("Error: Only 'show' commands allowed in operational mode")
+		fmt.Println("error: only 'show' commands allowed in operational mode")
 		fmt.Println("Use 'configure' to enter configuration mode")
 		return false
 	}
@@ -2615,73 +2641,18 @@ func processCommand(line string, liner *liner.State) bool {
 		return false
 	}
 
+	if len(args) == 3 && args[0] == "show" && args[1] == "running-config" && args[2] == "firewall" {
+		printWithPager(strings.TrimSuffix(firewallRunningConfig(), "!\n"))
+		return false
+	}
+
 	if args[0] == "system" || (len(args) >= 3 && args[0] == "set" && args[1] == "system") || (len(args) >= 3 && args[0] == "show" && args[1] == "system" && args[2] == "time") {
 		handleSystemCommands(line, liner)
 		return false
 	}
 
-	if args[0] == "dns" && len(args) >= 2 && args[1] == "name-server" {
-		handleDNSCommand(args)
-		return false
-	}
-
-	if isIpRouteCommand(args) {
-		handleIpRouteCommand(args)
-		return false
-	}
-
-	if isMplsCommand(args) {
-		handleMplsCommand(args)
-		return false
-	}
-
-	if isSrv6Command(args) {
-		handleSrv6Command(args)
-		return false
-	}
-
-	if isWireguardCommand(args) {
-		handleWireguardCommand(args)
-		return false
-	}
-
-	if isGreCommand(args) {
-		handleGreCommand(args)
-		return false
-	}
-
-	if isIpsecCommand(args) {
-		handleIpsecCommand(args)
-		return false
-	}
-
-	if isIpipCommand(args) {
-		handleIpipCommand(args)
-		return false
-	}
-
-	if isIkev2Command(args) {
-		handleIkev2Command(args)
-		return false
-	}
-
-	if isL3xcCommand(args) {
-		handleL3xcCommand(args)
-		return false
-	}
-
-	if isL2Command(args) {
-		handleL2Command(args)
-		return false
-	}
-
-	if isQosCommand(args) {
-		handleQosCommand(args)
-		return false
-	}
-
-	if isPolicerCommand(args) {
-		handlePolicerCommand(args)
+	if isVPPConfigCommand(args) {
+		runVPPConfigCommand(args)
 		return false
 	}
 
@@ -2700,6 +2671,171 @@ func processCommand(line string, liner *liner.State) bool {
 	return false
 }
 
+func helpText(word, description string) string {
+	if len(word) >= 40 {
+		return fmt.Sprintf("  %s\n%s%s\n", word, strings.Repeat(" ", 42), description)
+	}
+	return strings.TrimRight(fmt.Sprintf("  %-40s%s", word, description), " ") + "\n"
+}
+
+func helpRow(word, description string) {
+	fmt.Print(helpText(word, description))
+}
+
+func vppHelp(words ...string) string {
+	output, err := exec.Command("vppctl", append(words, "?")...).CombinedOutput()
+	text := strings.Trim(string(output), "\n")
+	if err != nil || strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text + "\n"
+}
+
+func showLoggingHelp(args []string) {
+	switch {
+	case len(args) == 0:
+		helpRow("audit", "CLI audit log of every command (default: enable)")
+		helpRow("host", "Remote syslog server, repeat for more than one")
+		helpRow("routing", "BGP, OSPF and BFD events and BIRD messages (default: enable)")
+	case (args[0] == "audit" || args[0] == "routing") && len(args) == 1:
+		helpRow("enable", "Turn on (default)")
+		helpRow("disable", "Turn off")
+	case (args[0] == "audit" || args[0] == "routing") && len(args) == 2:
+		helpRow("<cr>", "Apply configuration")
+	case args[0] == "host" && len(args) == 1:
+		helpRow("<ip-address>", "IPv4 or IPv6 address of the syslog server")
+	case args[0] == "host" && len(args) == 2:
+		helpRow("<cr>", "Apply configuration")
+		helpRow("port", "Destination port (default: 514)")
+		helpRow("severity", "Lowest severity sent to this host (default: info)")
+		helpRow("source-address", "Source address of the syslog messages, udp only")
+		helpRow("transport", "udp or tcp (default: udp)")
+	case args[0] == "host" && len(args) == 3:
+		switch args[2] {
+		case "port":
+			helpRow("<1-65535>", "Destination port")
+		case "severity":
+			for _, name := range severityNames {
+				helpRow(name, "Send "+name+" and more severe messages")
+			}
+		case "source-address":
+			helpRow("<ip-address>", "Address of this router")
+		case "transport":
+			helpRow("tcp", "TCP, messages are queued while the server is down")
+			helpRow("udp", "UDP (default)")
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[2])
+		}
+	case args[0] == "host" && len(args) == 4:
+		helpRow("<cr>", "Apply configuration")
+	default:
+		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+	}
+}
+
+func showSystemDeleteHelp(args []string) {
+	if len(args) > 0 && args[0] == "login" {
+		showLoginDeleteHelp(args[1:])
+		return
+	}
+
+	switch {
+	case len(args) == 0:
+		helpRow("logging", "Reset logging to its default and remove every syslog host")
+		helpRow("login", "Delete users or reset login protection")
+		helpRow("name-server", "Remove every name server, or one")
+		helpRow("ntp", "Remove every NTP server, or one")
+		helpRow("time-zone", "Reset the time zone to its default ("+defaultTimezone+")")
+	case args[0] == "logging" && len(args) == 1:
+		helpRow("<cr>", "Reset logging to its default (audit and routing enabled, no syslog hosts)")
+		helpRow("audit", "Turn the CLI audit log back on")
+		helpRow("host", "Remove one syslog host or one of its settings")
+		helpRow("routing", "Turn routing logging back on")
+	case args[0] == "logging" && args[1] == "host" && len(args) == 2:
+		for _, host := range loadSyslogHosts() {
+			helpRow(host.Address, "Syslog host")
+		}
+		helpRow("<ip-address>", "Syslog host to remove")
+	case args[0] == "logging" && args[1] == "host" && len(args) == 3:
+		helpRow("<cr>", "Remove this syslog host")
+		helpRow("port", "Reset the port to 514")
+		helpRow("severity", "Reset the severity to info")
+		helpRow("source-address", "Remove the source address")
+		helpRow("transport", "Reset the transport to udp")
+	case args[0] == "name-server" && len(args) == 1:
+		helpRow("<cr>", "Remove every name server")
+		for _, server := range nameServers() {
+			helpRow(server, "Name server")
+		}
+	case args[0] == "ntp" && len(args) == 1:
+		helpRow("<cr>", "Remove every NTP server")
+		helpRow("server", "Remove one NTP server")
+	case args[0] == "ntp" && args[1] == "server" && len(args) == 2:
+		for _, server := range ntpServers() {
+			helpRow(server, "NTP server")
+		}
+		helpRow("<address>", "NTP server to remove")
+	case args[0] == "time-zone" && len(args) == 1:
+		helpRow("<cr>", "Reset the time zone to its default ("+defaultTimezone+")")
+	case args[0] == "logging" && (len(args) == 2 && (args[1] == "audit" || args[1] == "routing") || len(args) == 4 && args[1] == "host"),
+		args[0] == "name-server" && len(args) == 2,
+		args[0] == "ntp" && len(args) == 3 && args[1] == "server":
+		helpRow("<cr>", "Delete configuration")
+	default:
+		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+	}
+}
+
+func showServiceHelp(args []string) {
+	switch {
+	case len(args) == 0:
+		helpRow("snmp", "SNMP agent, enabled by a community")
+		helpRow("ssh", "SSH server")
+		helpRow("telnet", "Telnet server (default: disabled)")
+	case args[0] == "telnet":
+		showTelnetHelp(args[1:])
+	case args[0] == "ssh" && len(args) == 1:
+		helpRow("listen-address", "Address the SSH server listens on (default: every address)")
+		helpRow("password-auth", "Password authentication (default: enable)")
+		helpRow("port", "TCP port (default: 22)")
+		helpRow("rate-limit", fmt.Sprintf("New connections per minute (default: %d)", security.DefaultSSHRateLimit))
+		helpRow("root-login", "Root login (default: disable)")
+	case args[0] == "ssh" && len(args) == 2:
+		switch args[1] {
+		case "port":
+			helpRow("<1-65535>", "TCP port")
+		case "rate-limit":
+			helpRow("<1-1000>", "New connections per minute")
+		case "root-login", "password-auth":
+			helpRow("enable", "Turn on")
+			helpRow("disable", "Turn off")
+		case "listen-address":
+			helpRow("<ip-address>", "IPv4 or IPv6 address, repeat for more than one")
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[1])
+		}
+	case args[0] == "ssh" && len(args) == 3:
+		helpRow("<cr>", "Apply configuration")
+	case args[0] == "snmp" && len(args) == 1:
+		helpRow("community", "Read-only community, enables the agent")
+		helpRow("contact", "System contact")
+		helpRow("location", "System location")
+	case args[0] == "snmp" && len(args) == 2:
+		switch args[1] {
+		case "community":
+			helpRow("<string>", "1-32 characters: letters, digits and _.@%+=:-")
+		case "contact", "location":
+			helpRow("<text>", "Text, in double quotes when it contains spaces")
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[1])
+		}
+	case args[0] == "snmp" && len(args) >= 3 && (args[1] == "contact" || args[1] == "location" || len(args) == 3 && args[1] == "community"):
+		helpRow("<cr>", "Apply configuration")
+	default:
+		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+	}
+}
+
 func showHelp(line string) {
 	baseCmd := strings.TrimSpace(strings.TrimSuffix(line, "?"))
 	baseCmd = strings.TrimSpace(baseCmd)
@@ -2707,9 +2843,14 @@ func showHelp(line string) {
 	if baseCmd != "" {
 		args := strings.Fields(baseCmd)
 
+		if !verbPermitted(args[0]) {
+			fmt.Println(permissionDenied())
+			return
+		}
+
 		if !commandAllowedInCurrentMode(args[0]) {
 			if isConfigurationVerb(args[0]) {
-				fmt.Printf("Error: '%s' is available in configuration mode only\n", args[0])
+				fmt.Printf("error: '%s' is available in configuration mode only\n", args[0])
 			} else {
 				fmt.Printf("unknown input `%s?'\n", args[0])
 			}
@@ -2718,28 +2859,18 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "set" {
 			var output strings.Builder
-			output.WriteString("  all                                     Global configuration\n")
-			output.WriteString("  hostname                                System hostname\n")
-			output.WriteString("  protocols                               Routing protocols (BGP, OSPF, OSPFv3, BFD)\n")
-			output.WriteString("  routing-options                         Routing options shared by all protocols\n")
-			output.WriteString("  security [ firewall | fail2ban ]\n")
-			output.WriteString("                                          Security and access control\n")
-			output.WriteString("  service [ ssh | snmp ]\n")
-			output.WriteString("                                          Service configuration\n")
-			output.WriteString("  system                                  System configuration\n")
-			vppCmd := exec.Command("vppctl", "set", "?")
-			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
-				vppStr := strings.TrimSpace(string(vppOutput))
-				if vppStr != "" {
-					output.WriteString(vppStr)
-					output.WriteString("\n")
-				}
-			}
+			output.WriteString(helpText("firewall", "Control plane protection and transit filters"))
+			output.WriteString(helpText("hostname", "Router hostname"))
+			output.WriteString(helpText("protocols", "Routing protocols (BGP, OSPF, OSPFv3, BFD)"))
+			output.WriteString(helpText("routing-options", "Routing options shared by all protocols"))
+			output.WriteString(helpText("service", "SSH server, telnet server and SNMP agent"))
+			output.WriteString(helpText("system", "Time, name servers, logging and users"))
+			output.WriteString(vppHelp("set"))
 			printWithPager(output.String())
 			return
 		}
 
-		if len(args) >= 2 && (args[0] == "set" || args[0] == "delete") && isRoutingNamespace(args[1]) {
+		if len(args) >= 2 && (args[0] == "set" || args[0] == "delete") && (isRoutingNamespace(args[1]) || args[1] == "firewall") {
 			text, err := routing.Help(strings.Join(config.Tokenize(baseCmd), " "), routingExisting())
 			if err != nil {
 				fmt.Println(err)
@@ -2749,234 +2880,18 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "set" && args[1] == "service" {
-			fmt.Println("  ssh                                     SSH server configuration")
-			fmt.Println("  snmp                                    SNMP agent configuration")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  port <1-65535>")
-			fmt.Println("                                          SSH port (default: 22)")
-			fmt.Println("  root-login [ enable | disable ]")
-			fmt.Println("                                          Root login permission (default: disable)")
-			fmt.Println("  password-auth [ enable | disable ]")
-			fmt.Println("                                          Password authentication (default: enable)")
-			fmt.Println("  listen-address <ip>")
-			fmt.Println("                                          Listen address (default: 0.0.0.0, ::)")
-			fmt.Println("  key <username> <public-key>")
-			fmt.Println("                                          Add SSH public key for user")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "port" {
-			fmt.Println("  <1-65535>                               SSH port number")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "root-login" {
-			fmt.Println("  enable                                  Allow root login")
-			fmt.Println("  disable                                 Deny root login")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "password-auth" {
-			fmt.Println("  enable                                  Enable password authentication")
-			fmt.Println("  disable                                 Disable password authentication (key-only)")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "listen-address" {
-			fmt.Println("  <ip-address>                            IP address to listen on")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <username>                              Username to add SSH key for")
-			return
-		}
-
-		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <public-key>                            SSH public key (ssh-rsa/ssh-ed25519 ...)")
-			return
-		}
-
-		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>                                    Apply configuration")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  enable                                  Enable SNMP agent")
-			fmt.Println("  disable                                 Disable SNMP agent")
-			fmt.Println("  community <string>")
-			fmt.Println("                                          SNMP community string (default: public)")
-			fmt.Println("  location <string>")
-			fmt.Println("                                          System location")
-			fmt.Println("  contact <string>")
-			fmt.Println("                                          System contact")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "enable" {
-			fmt.Println("  <cr>                                    Enable SNMP agent")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "disable" {
-			fmt.Println("  <cr>                                    Disable SNMP agent")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "community" {
-			fmt.Println("  <string>                                SNMP community string")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "location" {
-			fmt.Println("  <string>                                System location description")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" && args[3] == "contact" {
-			fmt.Println("  <string>                                System contact email/name")
-			return
-		}
-
-		if len(args) == 5 && args[0] == "set" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>                                    Apply configuration")
+		if len(args) >= 2 && args[0] == "set" && args[1] == "service" {
+			showServiceHelp(args[2:])
 			return
 		}
 
 		if len(args) == 1 && args[0] == "start" {
-			fmt.Println("  shell                                   Start a Linux shell session")
+			helpRow("shell", "Linux shell")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "start" && args[1] == "shell" {
-			fmt.Println("  <cr>                                    Start Linux shell")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "set" && args[1] == "all" {
-			fmt.Println("  logging                                 Logging control")
-			return
-		}
-
-		if len(args) >= 3 && args[0] == "set" && args[1] == "all" && args[2] == "logging" {
-			if len(args) == 3 {
-				fmt.Println("  disable                                 Disable all logging systems")
-				fmt.Println("  enable                                  Enable all logging systems")
-				return
-			}
-			if len(args) == 4 && args[3] == "enable" {
-				fmt.Println("  <cr>                                    Apply configuration")
-				return
-			}
-			if args[3] == "disable" {
-				switch len(args) {
-				case 4:
-					fmt.Println("  confirm                                 Confirm disabling every logging system")
-					return
-				case 5:
-					if args[4] == "confirm" {
-						fmt.Println("  <cr>                                    Apply configuration")
-						return
-					}
-				}
-			}
-			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
-			return
-		}
-
-		if len(args) == 2 && args[0] == "set" && args[1] == "security" {
-			fmt.Println("  firewall [ enable | disable | rule ]")
-			fmt.Println("                                          Firewall configuration (nftables)")
-			fmt.Println("  fail2ban [ enable | disable | maxretry ]")
-			fmt.Println("                                          Intrusion prevention system")
-			fmt.Println("  rate-limit ssh <connections-per-minute>")
-			fmt.Println("                                          SSH connection rate limiting")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  enable                                  Enable firewall")
-			fmt.Println("  disable                                 Disable firewall")
-			fmt.Println("  rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "enable" {
-			fmt.Println("  <cr>                                    Enable firewall")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "disable" {
-			fmt.Println("  <cr>                                    Disable firewall")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("  <name>                                  Unique rule name")
-			return
-		}
-
-		if len(args) >= 5 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("Usage: set security firewall rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
-			fmt.Println()
-			fmt.Println("Parameters:")
-			fmt.Println("  protocol                                tcp or udp")
-			fmt.Println("  port                                    Port number (1-65535)")
-			fmt.Println("  src-address                             Source IP/CIDR (optional)")
-			fmt.Println("  action                                  accept or drop")
-			fmt.Println()
-			fmt.Println("Examples:")
-			fmt.Println("  set security firewall rule web protocol tcp port 80 action accept")
-			fmt.Println("  set security firewall rule ssh-lan protocol tcp port 22 src-address 192.168.1.0/24 action accept")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("  enable                                  Enable fail2ban")
-			fmt.Println("  disable                                 Disable fail2ban")
-			fmt.Println("  maxretry <number>                       Maximum retry attempts (default: 3)")
-			fmt.Println("  bantime <seconds>                       Ban duration in seconds (default: 600)")
-			fmt.Println("  jail <name> [enable|disable]")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "enable" {
-			fmt.Println("  <cr>                                    Enable fail2ban")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "disable" {
-			fmt.Println("  <cr>                                    Disable fail2ban")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("  <number>                                Maximum login attempts before ban")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("  <seconds>                               Ban duration in seconds")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("  <name>                                  Unique rule name")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "maxretry" {
-			fmt.Println("  <number>                                Maximum login attempts before ban (default: 3)")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "bantime" {
-			fmt.Println("  <seconds>                               Ban duration in seconds (default: 600)")
+			helpRow("<cr>", "Start a Linux shell session")
 			return
 		}
 
@@ -2993,10 +2908,24 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "set" && args[1] == "system" {
-			fmt.Println("  clock                                   Manual time configuration")
-			fmt.Println("  logging                                 Audit log control")
-			fmt.Println("  ntp                                     NTP server configuration")
-			fmt.Println("  time-zone                               Timezone configuration")
+			helpRow("clock", "Date and time, set by hand")
+			helpRow("logging", "Event log, CLI audit log and remote syslog")
+			helpRow("login", "CLI users, classes and login protection")
+			helpRow("name-server", "DNS server used by the router")
+			helpRow("ntp", "NTP time synchronization")
+			helpRow("time-zone", "Time zone")
+			return
+		}
+
+		if len(args) >= 3 && args[0] == "set" && args[1] == "system" && args[2] == "name-server" {
+			switch len(args) {
+			case 3:
+				helpRow("<ip-address>", "IPv4 or IPv6 address, repeat for up to 3 servers")
+			case 4:
+				helpRow("<cr>", "Apply configuration")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[4])
+			}
 			return
 		}
 
@@ -3037,111 +2966,89 @@ func showHelp(line string) {
 		}
 
 		if len(args) >= 3 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
-			if len(args) == 3 {
-				fmt.Println("  disable                                 Disable audit logging")
-				fmt.Println("  enable                                  Enable audit logging")
-				fmt.Println("  routing                                 BIRD routing log (BGP, OSPF, BFD)")
-				return
-			}
-			if len(args) == 4 && (args[3] == "enable" || args[3] == "disable") {
-				fmt.Println("  <cr>                                    Apply configuration")
-				return
-			}
-			if len(args) == 4 && args[3] == "routing" {
-				fmt.Println("  disable                                 Drop BIRD messages from the system log")
-				fmt.Println("  enable                                  Keep BIRD messages in the system log")
-				return
-			}
-			if len(args) == 5 && args[3] == "routing" && (args[4] == "enable" || args[4] == "disable") {
-				fmt.Println("  <cr>                                    Apply configuration")
-				return
-			}
-			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			showLoggingHelp(args[3:])
+			return
+		}
+
+		if len(args) >= 3 && args[0] == "set" && args[1] == "system" && args[2] == "login" {
+			showLoginHelp(args[3:])
 			return
 		}
 
 		if len(args) >= 3 && args[0] == "set" && args[1] == "system" && args[2] == "ntp" {
-			if len(args) == 3 {
-				fmt.Println("  server                                  Add NTP server")
-				return
+			switch {
+			case len(args) == 3:
+				helpRow("server", "NTP server, repeat for more than one")
+			case args[3] != "server":
+				fmt.Printf("unknown input `%s?'\n", args[3])
+			case len(args) == 4:
+				helpRow("<address>", "NTP server address or hostname")
+			case len(args) == 5:
+				helpRow("<cr>", "Apply configuration")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[5])
 			}
-			if args[3] == "server" {
-				switch len(args) {
-				case 4:
-					fmt.Println("  <hostname>                              NTP server address")
-					return
-				case 5:
-					fmt.Println("  <cr>                                    Add this NTP server")
-					return
-				}
-			}
-			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 			return
 		}
 
 		if len(args) == 1 && args[0] == "show" {
 			var output strings.Builder
-			output.WriteString("  <cr>                                    Display current configuration\n")
-			output.WriteString("  backups                                 Show all backups\n")
-			output.WriteString("  bfd                                     BFD sessions\n")
-			output.WriteString("  bgp                                     BGP sessions, peers and logs\n")
-			output.WriteString("  clock                                   Current system time\n")
-			output.WriteString("  compare                                 Difference between candidate and running configuration\n")
-			output.WriteString("  ospf                                    OSPFv2 neighbors, interfaces and database\n")
-			output.WriteString("  ospfv3                                  OSPFv3 neighbors, interfaces and database\n")
-			output.WriteString("  protocol                                Routing protocol information\n")
-			output.WriteString("  protocols                               BIRD protocol status\n")
-			output.WriteString("  resource                                System resources\n")
-			output.WriteString("  running-config                          Current configuration\n")
-			output.WriteString("  security                                Security and access control\n")
-			output.WriteString("  service                                 Service status and configuration\n")
-			output.WriteString("  snmp                                    SNMP agent status\n")
-			output.WriteString("  system                                  System information\n")
-			output.WriteString("  traffic                                 Interface traffic\n")
-			output.WriteString("  users                                   CLI users\n")
-			output.WriteString("  wireguard keypair [<name>] | keypairs\n")
-			output.WriteString("                                          WireGuard keypairs\n")
-			vppCmd := exec.Command("vppctl", "show", "?")
-			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
-				vppStr := strings.TrimSpace(string(vppOutput))
-				if vppStr != "" {
-					output.WriteString(vppStr)
-					output.WriteString("\n")
-				}
-			}
-
+			output.WriteString(helpText("<cr>", "Running configuration"))
+			output.WriteString(helpText("backups", "Exported configuration backups"))
+			output.WriteString(helpText("bfd", "BFD sessions"))
+			output.WriteString(helpText("bgp", "BGP sessions, peers, BMP stations and events"))
+			output.WriteString(helpText("compare", "Uncommitted changes"))
+			output.WriteString(helpText("firewall", "Control plane protection, filters and firewall log"))
+			output.WriteString(helpText("ospf", "OSPFv2 neighbors, interfaces and database"))
+			output.WriteString(helpText("ospfv3", "OSPFv3 neighbors, interfaces and database"))
+			output.WriteString(helpText("protocols", "BIRD protocol status"))
+			output.WriteString(helpText("resource", "CPU, memory and dataplane resources"))
+			output.WriteString(helpText("running-config", "Running configuration"))
+			output.WriteString(helpText("service", "SSH server, telnet server and SNMP agent"))
+			output.WriteString(helpText("system", "System information, time, commits and event log"))
+			output.WriteString(helpText("traffic", "Live interface traffic and errors"))
+			output.WriteString(helpText("users", "CLI users, logged-in sessions and banned addresses"))
+			output.WriteString(helpText("version", "Software versions"))
+			output.WriteString(helpText("wireguard", "WireGuard keypairs and tunnels"))
+			output.WriteString(vppHelp("show"))
 			printWithPager(output.String())
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "wireguard" {
-			fmt.Println("  keypair <name>")
-			fmt.Println("                                          Show specific WireGuard keypair")
-			fmt.Println("  keypairs                                Show all WireGuard keypairs")
+			var output strings.Builder
+			output.WriteString(helpText("keypair", "One WireGuard keypair"))
+			output.WriteString(helpText("keypairs", "All WireGuard keypairs"))
+			output.WriteString(vppHelp("show", "wireguard"))
+			printWithPager(output.String())
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <name>                                  Name of keypair to show")
+			for _, name := range wireguardKeypairNames() {
+				helpRow(name, "WireGuard keypair")
+			}
+			helpRow("<name>", "Keypair name")
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <cr>                                    Show the specified keypair")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "wireguard" && args[2] == "keypairs" {
-			fmt.Println("  <cr>                                    Show all WireGuard keypairs")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "bgp" {
-			fmt.Println("  <cr>                                    BGP session summary")
-			fmt.Println("  logging                                 BGP routing logs")
-			fmt.Println("  neighbor                                Show BGP neighbor by IP")
-			fmt.Println("  peer                                    Show specific BGP peer")
-			fmt.Println("  summary                                 BGP session summary")
+			helpRow("<cr>", "BGP session summary")
+			helpRow("bmp", "BMP monitoring stations")
+			helpRow("logging", "BGP session events")
+			helpRow("neighbor", "Sessions of one neighbor address")
+			helpRow("peer", "One BGP peer")
+			helpRow("summary", "BGP session summary")
 			return
 		}
 
@@ -3152,43 +3059,58 @@ func showHelp(line string) {
 					fmt.Printf("  %s\n", name)
 				}
 			} else {
-				fmt.Println("  <peer-name>                             Name of BGP peer")
+				helpRow("<peer-name>", "BGP peer name")
 			}
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "peer" {
-			fmt.Println("  <cr>                                    Show peer status")
-			fmt.Println("  advertised-routes                       Show routes advertised to this peer")
-			fmt.Println("  effective                               Final value and source of every peer setting")
-			fmt.Println("  received-routes                         Show routes received from this peer")
-			fmt.Println("  rejected-routes                         Show routes rejected from this peer")
-			fmt.Println("  summary                                 Show detailed peer info from BIRD")
+			helpRow("<cr>", "Peer status")
+			helpRow("advertised-routes", "Routes advertised to this peer")
+			helpRow("effective", "Final value and source of every peer setting")
+			helpRow("received-routes", "Routes received from this peer (pre-policy with import table)")
+			helpRow("rejected-routes", "Routes rejected by the import filter (needs keep-filtered)")
+			helpRow("summary", "Detailed session information from BIRD")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("  <ip-address>                            IP address of BGP neighbor")
+			helpRow("<ip-address>", "Neighbor address")
+			return
+		}
+
+		if len(args) >= 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "bmp" {
+			switch len(args) {
+			case 3:
+				fmt.Println("  <cr>                                    All BMP stations")
+				for _, station := range runningRoutingConfig().BMPStations() {
+					fmt.Printf("  %-40sBMP station %s\n", station.Name, station.Options["address"])
+				}
+			case 4:
+				fmt.Println("  <cr>                                    Station details")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[4])
+			}
 			return
 		}
 
 		if len(args) == 4 && args[0] == "show" && args[1] == "bgp" && args[2] == "neighbor" {
-			fmt.Println("  <cr>                                    Show neighbor status")
-			fmt.Println("  summary                                 Show detailed neighbor info from BIRD")
+			helpRow("<cr>", "Neighbor status")
+			helpRow("summary", "Detailed session information from BIRD")
 			return
 		}
 
 		if len(args) >= 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "logging" {
 			switch {
 			case len(args) == 3:
-				fmt.Println("  <cr>                                    Show the last 100 lines")
-				fmt.Println("  last                                    Show the last N lines")
+				helpRow("<cr>", "The last 50 BGP events")
+				helpRow("last", "The last N BGP events")
 			case args[3] != "last":
 				fmt.Printf("unknown input `%s?'\n", args[3])
 			case len(args) == 4:
-				fmt.Println("  <1-1000000>                             Number of lines to show")
+				helpRow("<1-1000000>", "Number of events")
 			case len(args) == 5:
-				fmt.Println("  <cr>                                    Execute command")
+				helpRow("<cr>", "Execute command")
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[5])
 			}
@@ -3196,7 +3118,7 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "bgp" && args[2] == "summary" {
-			fmt.Println("  <cr>                                    Show BGP peer summary")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
@@ -3375,7 +3297,7 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "clear" && args[1] == "bgp" {
-			fmt.Println("  peer                                    Clear BGP peer session")
+			helpRow("peer", "Refresh or reset one BGP peer")
 			return
 		}
 
@@ -3386,7 +3308,7 @@ func showHelp(line string) {
 					fmt.Printf("  %s\n", name)
 				}
 			} else {
-				fmt.Println("  <peer-name>                             Name of BGP peer")
+				helpRow("<peer-name>", "BGP peer name")
 			}
 			return
 		}
@@ -3403,77 +3325,41 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "system" {
-			fmt.Println("  <cr>                                    System information")
-			fmt.Println("  commit                                  Commit history")
-			fmt.Println("  logging                                 Audit logs")
-			fmt.Println("  time                                    Date, time, timezone, NTP")
+			helpRow("<cr>", "System information")
+			helpRow("commit", "Commit history")
+			helpRow("logging", "Event log, CLI audit log and remote syslog hosts")
+			helpRow("time", "Date, time, time zone and NTP")
 			return
 		}
 
 		if len(args) >= 3 && args[0] == "show" && args[1] == "system" && args[2] == "logging" {
-			if len(args) == 3 {
-				fmt.Println("  <cr>                                    Show the last 50 entries")
-				fmt.Println("  commit                                  Commit entries only")
-				fmt.Println("  config                                  Configuration entries only")
-				fmt.Println("  last                                    Show the last N entries")
-				fmt.Println("  today                                   Entries recorded today")
-				fmt.Println("  user                                    Filter by user")
-				return
-			}
-
-			switch args[3] {
-			case "commit", "config", "today":
-				if len(args) == 4 {
-					fmt.Println("  <cr>                                    Execute command")
-					return
-				}
-			case "last":
-				if len(args) == 4 {
-					fmt.Println("  <1-1000000>                             Number of entries to show")
-					return
-				}
-				if len(args) == 5 {
-					fmt.Println("  <cr>                                    Execute command")
-					return
-				}
-			case "user":
-				if len(args) == 4 {
-					names := listAuditLogUsernames()
-					if len(names) == 0 {
-						fmt.Println("  <username>                              User to filter on")
-						return
-					}
-					for _, name := range names {
-						fmt.Printf("  %-38s  Entries recorded for this user\n", name)
-					}
-					return
-				}
-				if len(args) == 5 {
-					fmt.Println("  <cr>                                    Execute command")
-					return
-				}
-			}
-
-			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			showLogViewHelp(args[3:])
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "commit" {
-			fmt.Println("  <cr>                                    Show commit history")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 3 && args[0] == "show" && args[1] == "system" && args[2] == "time" {
-			fmt.Println("  <cr>                                    Show current time and timezone")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
-		if len(args) >= 3 && args[0] == "show" && args[1] == "traffic" && args[2] == "interface" {
-			switch len(args) {
-			case 3:
-				fmt.Println("  <interface>                             Interface name for traffic monitoring")
-			case 4:
-				fmt.Println("  <cr>                                    Start the traffic monitor")
+		if len(args) >= 2 && args[0] == "show" && args[1] == "traffic" {
+			switch {
+			case len(args) == 2:
+				helpRow("<cr>", "Live traffic of every interface")
+				helpRow("interface", "Live traffic and errors of one interface")
+			case args[2] != "interface":
+				fmt.Printf("unknown input `%s?'\n", args[2])
+			case len(args) == 3:
+				for _, name := range trafficInterfaceNames() {
+					helpRow(name, "Dataplane interface")
+				}
+			case len(args) == 4:
+				helpRow("<cr>", "Execute command")
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[4])
 			}
@@ -3481,17 +3367,22 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "compare" {
-			fmt.Println("  <cr>                                    Execute command")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 2 && args[0] == "show" && args[1] == "clock" {
-			fmt.Println("  <cr>                                    Current system time")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "clear" {
-			fmt.Println("  <cr>                                    Clear the screen")
+			var output strings.Builder
+			output.WriteString(helpText("<cr>", "Clear the screen"))
+			output.WriteString(helpText("bgp", "Refresh or reset BGP sessions"))
+			output.WriteString(vppHelp("clear"))
+			printWithPager(output.String())
+			return
 		}
 
 		if len(args) >= 2 && args[0] == "show" && args[1] == "running-config" {
@@ -3499,9 +3390,10 @@ func showHelp(line string) {
 			case len(args) == 2:
 				fmt.Println("  <cr>                                    Configured settings")
 				fmt.Println("  all                                     Include settings left at their default")
+				fmt.Println("  firewall                                Configured firewall")
 				fmt.Println("  protocols                               Configured routing protocols")
 				fmt.Println("  routing-options                         Configured routing options")
-			case len(args) == 3 && (args[2] == "all" || args[2] == "routing-options"):
+			case len(args) == 3 && (args[2] == "all" || args[2] == "routing-options" || args[2] == "firewall"):
 				fmt.Println("  <cr>                                    Execute command")
 			case len(args) == 3 && args[2] == "protocols":
 				fmt.Println("  <cr>                                    Every configured routing protocol")
@@ -3514,6 +3406,11 @@ func showHelp(line string) {
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 			}
+			return
+		}
+
+		if len(args) >= 2 && args[0] == "show" && args[1] == "firewall" {
+			showFirewallHelp(args[2:])
 			return
 		}
 
@@ -3535,100 +3432,45 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "show" && args[1] == "security" {
-			fmt.Println("  <cr>                                    All security settings")
-			fmt.Println("  firewall [ status | rules | counters ]")
-			fmt.Println("                                          Firewall configuration and status")
-			fmt.Println("  fail2ban [ status | banned ]")
-			fmt.Println("                                          Intrusion prevention status")
+		if len(args) >= 2 && args[0] == "show" && args[1] == "service" {
+			switch {
+			case len(args) == 2:
+				helpRow("<cr>", "SSH server, telnet server and SNMP agent")
+				helpRow("snmp", "SNMP agent status")
+				helpRow("ssh", "SSH server settings and status")
+				helpRow("telnet", "Telnet server settings and status")
+			case len(args) == 3 && (args[2] == "ssh" || args[2] == "telnet"):
+				helpRow("<cr>", "Execute command")
+			case len(args) == 3 && args[2] == "snmp":
+				helpRow("<cr>", "Agent status")
+				helpRow("statistics", "SNMP request counters")
+			case len(args) == 4 && args[2] == "snmp" && args[3] == "statistics":
+				helpRow("<cr>", "Execute command")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			}
 			return
 		}
 
-		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  <cr>                                    Firewall status")
-			fmt.Println("  status                                  Service status and statistics")
-			fmt.Println("  rules                                   Active firewall rules")
-			fmt.Println("  counters                                Per-rule packet and byte counters")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "show" && args[1] == "security" && args[2] == "fail2ban" {
-			fmt.Println("  <cr>                                    Fail2ban status")
-			fmt.Println("  status                                  Service status and jails")
-			fmt.Println("  banned                                  Currently banned IP addresses")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "traffic" {
-			fmt.Println("  interface                               Real-time interface traffic monitoring")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "service" {
-			fmt.Println("  <cr>                                    Show all services status")
-			fmt.Println("  ssh                                     SSH service configuration")
-			fmt.Println("  snmp                                    SNMP service status")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>                                    Show SSH configuration")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "show" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>                                    SNMP status")
-			fmt.Println("  status                                  Agent status and uptime")
-			fmt.Println("  config                                  Current configuration")
-			fmt.Println("  statistics                              Query statistics")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "users" {
-			fmt.Println("  <cr>                                    List all CLI users")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "backups" {
-			fmt.Println("  <cr>                                    List all configuration backups")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "resource" {
-			fmt.Println("  <cr>                                    System resource utilization")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "running-config" {
-			fmt.Println("  <cr>                                    Display current configuration")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "logging" {
-			fmt.Println("  <cr>                                    VPP logging configuration")
-			fmt.Println("                                          (for the FloofOS audit log use 'show system logging')")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "show" && args[1] == "version" {
-			fmt.Println("  <cr>                                    Show FloofOS and VPP version")
+		if len(args) == 2 && args[0] == "show" && (args[1] == "users" || args[1] == "backups" || args[1] == "resource" || args[1] == "version") {
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "commit" {
-			fmt.Println("  <cr>                                    Commit configuration")
-			fmt.Println("  check                                   Validate the candidate without committing")
-			fmt.Println("  comment                                 Add commit comment")
-			fmt.Println("  confirmed <minutes>                     Roll back unless confirmed by another commit")
+			helpRow("<cr>", "Commit the candidate configuration")
+			helpRow("check", "Validate the candidate without committing")
+			helpRow("comment", "Commit with a comment")
+			helpRow("confirmed", "Roll back unless confirmed within N minutes")
 			return
 		}
 
 		if len(args) >= 2 && args[0] == "commit" && args[1] == "confirmed" {
 			switch len(args) {
 			case 2:
-				fmt.Println("  <1-60>                                  Minutes to wait for confirmation")
+				helpRow("<1-60>", "Minutes to wait for the confirming commit")
 			case 3:
-				fmt.Println("  <cr>                                    Commit with automatic rollback")
+				helpRow("<cr>", "Commit with automatic rollback")
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[3])
 			}
@@ -3636,12 +3478,16 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 2 && args[0] == "commit" && args[1] == "check" {
-			fmt.Println("  <cr>                                    Validate the candidate configuration")
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
-		if len(args) == 2 && args[0] == "commit" && args[1] == "comment" {
-			fmt.Println("  <comment>                               Commit description")
+		if len(args) >= 2 && args[0] == "commit" && args[1] == "comment" {
+			if len(args) == 2 {
+				helpRow("<comment>", "Text, in double quotes when it contains spaces")
+			} else {
+				helpRow("<cr>", "Commit with this comment")
+			}
 			return
 		}
 
@@ -3655,69 +3501,21 @@ func showHelp(line string) {
 		}
 
 		if len(args) >= 2 && args[0] == "delete" && args[1] == "system" {
-			switch len(args) {
-			case 2:
-				fmt.Println("  time-zone                               Reset time-zone to default")
-				fmt.Println("  logging                                 Reset audit logging to default")
-			case 3:
-				switch args[2] {
-				case "time-zone":
-					fmt.Printf("  <cr>                                    Reset time-zone to default (%s)\n", defaultTimezone)
-				case "logging":
-					fmt.Println("  <cr>                                    Reset audit logging to default (enabled)")
-				default:
-					fmt.Printf("unknown input `%s?'\n", args[2])
-				}
-			default:
-				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
-			}
+			showSystemDeleteHelp(args[2:])
 			return
 		}
 
 		if len(args) == 1 && args[0] == "delete" {
 			var output strings.Builder
-			output.WriteString("  hostname                                Reset hostname to default\n")
-			output.WriteString("  protocols                               Routing protocols (BGP, OSPF, OSPFv3, BFD)\n")
-			output.WriteString("  routing-options                         Routing options shared by all protocols\n")
-			output.WriteString("  system [ time-zone | logging ]\n")
-			output.WriteString("                                          Reset system settings to default\n")
-			output.WriteString("  user <username>\n")
-			output.WriteString("                                          Delete CLI user\n")
-			output.WriteString("  wireguard keypair <name>\n")
-			output.WriteString("                                          Delete WireGuard keypair\n")
-			output.WriteString("  security firewall rule <name>\n")
-			output.WriteString("                                          Delete firewall rule\n")
-			output.WriteString("  service [ ssh | snmp ]\n")
-			output.WriteString("                                          Reset service configurations to default\n")
-			vppCmd := exec.Command("vppctl", "delete", "?")
-			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
-				vppStr := strings.TrimSpace(string(vppOutput))
-				if vppStr != "" {
-					output.WriteString(vppStr)
-					output.WriteString("\n")
-				}
-			}
+			output.WriteString(helpText("firewall", "Control plane terms, filters, interfaces and prefix lists"))
+			output.WriteString(helpText("hostname", "Reset the hostname to its default"))
+			output.WriteString(helpText("protocols", "Routing protocols (BGP, OSPF, OSPFv3, BFD)"))
+			output.WriteString(helpText("routing-options", "Routing options shared by all protocols"))
+			output.WriteString(helpText("service", "SSH server, telnet server and SNMP agent settings"))
+			output.WriteString(helpText("system", "Time, name servers, logging and users"))
+			output.WriteString(helpText("wireguard", "WireGuard keypair"))
+			output.WriteString(vppHelp("delete"))
 			printWithPager(output.String())
-			return
-		}
-
-		if len(args) >= 2 && args[0] == "delete" && args[1] == "user" {
-			switch len(args) {
-			case 2:
-				names := listCLIUsernames()
-				if len(names) == 0 {
-					fmt.Println("  <username>                              Username to delete")
-					return
-				}
-				for _, name := range names {
-					fmt.Printf("  %-38s  Delete this user\n", name)
-				}
-				fmt.Println("  <username>                              Username to delete")
-			case 3:
-				fmt.Println("  <cr>                                    Delete the specified user")
-			default:
-				fmt.Printf("unknown input `%s?'\n", args[3])
-			}
 			return
 		}
 
@@ -3727,7 +3525,10 @@ func showHelp(line string) {
 		}
 
 		if len(args) == 3 && args[0] == "delete" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <name>                                  Name of keypair to delete")
+			for _, name := range wireguardKeypairNames() {
+				helpRow(name, "WireGuard keypair")
+			}
+			helpRow("<name>", "Name of keypair to delete")
 			return
 		}
 
@@ -3736,164 +3537,100 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 2 && args[0] == "delete" && args[1] == "service" {
-			fmt.Println("  ssh                                     Reset SSH configuration")
-			fmt.Println("  snmp                                    Reset SNMP configuration")
+		if len(args) >= 2 && args[0] == "delete" && args[1] == "service" {
+			switch {
+			case len(args) == 2:
+				helpRow("snmp", "SNMP agent settings")
+				helpRow("ssh", "SSH server settings")
+				helpRow("telnet", "Disable the telnet server or reset one of its settings")
+			case args[2] == "telnet":
+				showTelnetDeleteHelp(args[3:])
+			case args[2] == "ssh" && len(args) == 3:
+				helpRow("listen-address", "Listen on every address again, or drop one address")
+				helpRow("password-auth", "Reset password authentication to its default (enable)")
+				helpRow("port", "Reset the port to its default (22)")
+				helpRow("rate-limit", fmt.Sprintf("Reset the rate limit to its default (%d)", security.DefaultSSHRateLimit))
+				helpRow("root-login", "Reset root login to its default (disable)")
+			case args[2] == "ssh" && len(args) == 4 && args[3] == "listen-address":
+				helpRow("<cr>", "Listen on every address")
+				helpRow("<ip-address>", "The address to drop")
+			case args[2] == "ssh" && (len(args) == 4 || len(args) == 5 && args[3] == "listen-address"):
+				helpRow("<cr>", "Delete configuration")
+			case args[2] == "snmp" && len(args) == 3:
+				helpRow("<cr>", "Disable the SNMP agent and remove its settings")
+				helpRow("community", "Remove the community, which disables the agent")
+				helpRow("contact", "Remove the system contact")
+				helpRow("location", "Remove the system location")
+			case args[2] == "snmp" && len(args) == 4:
+				helpRow("<cr>", "Delete configuration")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			}
 			return
 		}
 
-		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  port                                    Reset SSH port to default (22)")
-			fmt.Println("  root-login                              Reset root-login to default (disable)")
-			fmt.Println("  password-auth Reset password-auth to default (enable)")
-			fmt.Println("  listen-address")
-			fmt.Println("                                          Reset listen-address to default (0.0.0.0, ::)")
-			fmt.Println("  key <username>")
-			fmt.Println("                                          Delete SSH keys for user")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <username>                              Username to delete SSH keys for")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" {
-			fmt.Println("  <cr>                                    Reset to default")
-			return
-		}
-
-		if len(args) == 5 && args[0] == "delete" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <cr>                                    Delete SSH keys for user")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>                                    Disable SNMP service")
-			fmt.Println("  community                               Reset community to default (public)")
-			fmt.Println("  location                                Remove location setting")
-			fmt.Println("  contact                                 Remove contact setting")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "delete" && args[1] == "service" && args[2] == "snmp" {
-			fmt.Println("  <cr>                                    Reset to default")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "delete" && args[1] == "security" {
-			fmt.Println("  firewall rule <name>")
-			fmt.Println("                                          Delete firewall rule")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" {
-			fmt.Println("  rule <name>                             Delete firewall rule by name")
-			return
-		}
-
-		if len(args) == 1 && args[0] == "backup" {
-			fmt.Println("  export <name> [path <path>]")
-			fmt.Println("                                          Export backup as .tar.gz")
-			fmt.Println("  import <name> [path <path>]")
-			fmt.Println("                                          Import backup from .tar.gz")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "backup" && args[1] == "export" {
-			fmt.Println("  <name>                                  Backup name")
-			fmt.Println("  path                                    Custom export path")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "backup" && args[1] == "import" {
-			fmt.Println("  <name>                                  Backup name to import")
-			fmt.Println("  path                                    Custom import path")
+		if len(args) >= 1 && args[0] == "backup" {
+			switch {
+			case len(args) == 1:
+				helpRow("export", "Save the configuration to a .tar.gz archive")
+				helpRow("import", "Restore the configuration from a .tar.gz archive")
+			case args[1] != "export" && args[1] != "import":
+				fmt.Printf("unknown input `%s?'\n", args[1])
+			case len(args) == 2:
+				helpRow("<name>", "Archive name")
+			case len(args) == 3:
+				helpRow("<cr>", "Use "+backupDir)
+				helpRow("path", "Another directory")
+			case len(args) == 4 && args[3] == "path":
+				helpRow("<directory>", "Absolute path of the directory")
+			case len(args) == 5 && args[3] == "path":
+				helpRow("<cr>", "Execute command")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			}
 			return
 		}
 
 		if len(args) == 1 && args[0] == "rollback" {
-			fmt.Println("  <cr>                                    Rollback to previous commit")
-			fmt.Println("  <0-49>                                  Rollback to specific commit number")
+			helpRow("<cr>", "Discard uncommitted changes (same as rollback 0)")
+			helpRow("<0-49>", "Load an earlier commit into the candidate, see show system commit")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "system" {
-			fmt.Println("  reboot                                  Reboot the system")
-			fmt.Println("  install                                 Install FloofOS to permanent storage")
+			helpRow("install", "Install FloofOS to permanent storage")
+			helpRow("reboot", "Reboot the router")
 			return
 		}
 
-		if len(args) == 2 && args[0] == "system" && args[1] == "reboot" {
-			fmt.Println("  <cr>                                    Reboot the system")
+		if len(args) == 2 && args[0] == "system" && (args[1] == "reboot" || args[1] == "install") {
+			helpRow("<cr>", "Execute command")
 			return
 		}
 
 		if len(args) == 1 && args[0] == "create" {
 			var output strings.Builder
-			output.WriteString("  user <username> password <password> [ssh-key <key>]\n")
-			output.WriteString("                                          Create new CLI user with optional SSH key\n")
-			output.WriteString("  wireguard keypair [name <name>]\n")
-			output.WriteString("                                          Generate WireGuard keypair for VPN tunnels\n")
-			vppCmd := exec.Command("vppctl", "create", "?")
-			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
-				vppStr := strings.TrimSpace(string(vppOutput))
-				if vppStr != "" {
-					output.WriteString(vppStr)
-					output.WriteString("\n")
-				}
-			}
+			output.WriteString(helpText("wireguard", "WireGuard keypair"))
+			output.WriteString(vppHelp("create"))
 			printWithPager(output.String())
 			return
 		}
 
-		if len(args) == 2 && args[0] == "create" && args[1] == "wireguard" {
-			fmt.Println("  keypair                                 Generate WireGuard keypair")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" {
-			fmt.Println("  <cr>                                    Generate keypair with auto-generated name")
-			fmt.Println("  name                                    Specify keypair name")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("  <name>                                  Name for the WireGuard keypair")
-			return
-		}
-
-		if len(args) == 5 && args[0] == "create" && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name" {
-			fmt.Println("  <cr>                                    Generate keypair with specified name")
-			return
-		}
-
-		if len(args) == 2 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("  <username>                              Username for new CLI user")
-			return
-		}
-
-		if len(args) == 3 && args[0] == "create" && args[1] == "user" {
-			fmt.Println("  password                                Set password for user")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
-			fmt.Println("  <password>                              Password for new user")
-			return
-		}
-
-		if len(args) >= 5 && args[0] == "create" && args[1] == "user" && args[3] == "password" {
+		if len(args) >= 2 && args[0] == "create" && args[1] == "wireguard" {
 			switch {
-			case len(args) == 5:
-				fmt.Println("  <cr>                                    Create user with password only")
-				fmt.Println("  ssh-key                                 Add SSH public key")
-			case args[5] != "ssh-key":
-				fmt.Printf("unknown input `%s?'\n", args[5])
-			case len(args) == 6:
-				fmt.Println("  <public-key>                            SSH public key (ssh-ed25519 AAAA... user@host)")
+			case len(args) == 2:
+				helpRow("keypair", "Generate a WireGuard keypair")
+			case args[2] != "keypair":
+				fmt.Printf("unknown input `%s?'\n", args[2])
+			case len(args) == 3:
+				helpRow("<cr>", "Generate a keypair with an automatic name")
+				helpRow("name", "Keypair name")
+			case len(args) == 4 && args[3] == "name":
+				helpRow("<name>", "Keypair name")
+			case len(args) == 5 && args[3] == "name":
+				helpRow("<cr>", "Execute command")
 			default:
-				fmt.Println("  <cr>                                    Create user with password and SSH key")
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 			}
 			return
 		}
@@ -3939,98 +3676,44 @@ func showHelp(line string) {
 			return
 		}
 
-		if len(args) == 4 && args[0] == "show" && args[1] == "security" {
-			fmt.Println("  <cr>                                    Execute command")
-			return
-		}
-
-		if len(args) == 4 && args[0] == "show" && args[1] == "service" {
-			fmt.Println("  <cr>                                    Execute command")
-			return
-		}
-
 		if len(args) == 5 && args[0] == "show" && args[1] == "bgp" && (args[2] == "peer" || args[2] == "neighbor") {
 			fmt.Println("  <cr>                                    Execute command")
 			return
 		}
 
-		if len(args) == 5 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" &&
-			(args[3] == "maxretry" || args[3] == "bantime") {
-			fmt.Println("  <cr>                                    Apply configuration")
-			return
-		}
-
-		if len(args) >= 4 && args[0] == "set" && args[1] == "security" && args[2] == "fail2ban" && args[3] == "jail" {
-			switch len(args) {
-			case 4:
-				fmt.Println("  <name>                                  Jail name (e.g. sshd)")
-			case 5:
-				fmt.Println("  enable                                  Enable this jail")
-				fmt.Println("  disable                                 Disable this jail")
-			case 6:
-				fmt.Println("  <cr>                                    Apply configuration")
-			default:
-				fmt.Printf("unknown input `%s?'\n", args[6])
-			}
-			return
-		}
-
-		if len(args) >= 3 && args[0] == "set" && args[1] == "security" && args[2] == "rate-limit" {
-			switch len(args) {
-			case 3:
-				fmt.Println("  ssh <connections-per-minute>")
-				fmt.Println("                                          SSH connection rate limiting")
-			case 4:
-				fmt.Println("  <1-1000>                                Connections per minute")
-			case 5:
-				fmt.Println("  <cr>                                    Apply configuration")
-			default:
-				fmt.Printf("unknown input `%s?'\n", args[5])
-			}
-			return
-		}
-
-		if len(args) == 5 && args[0] == "delete" && args[1] == "security" && args[2] == "firewall" && args[3] == "rule" {
-			fmt.Println("  <cr>                                    Delete the specified rule")
-			return
-		}
-
-		if len(args) >= 6 && args[0] == "set" && args[1] == "service" && args[2] == "ssh" && args[3] == "key" {
-			fmt.Println("  <cr>                                    Add the SSH public key")
-			return
-		}
 	}
 
 	if baseCmd == "" {
 		var output strings.Builder
 		if currentMode == OperationalMode {
-			output.WriteString("  configure                               Enter configuration mode\n")
-			output.WriteString("  help                                    Display this text\n")
-			output.WriteString("  ping                                    Ping remote host\n")
-			output.WriteString("  show                                    Show system information\n")
-			output.WriteString("  start shell                             Start a Linux shell session\n")
-			output.WriteString("  system                                  System operations\n")
-			output.WriteString("  traceroute                              Trace route to destination\n")
-		} else {
-			output.WriteString("  backup                                  Backup and restore operations\n")
-			output.WriteString("  commit                                  Commit configuration changes\n")
-			output.WriteString("  create                                  Create system objects\n")
-			output.WriteString("  delete                                  Delete system objects\n")
-			output.WriteString("  exit                                    Exit configuration mode\n")
-			output.WriteString("  ping                                    Ping remote host\n")
-			output.WriteString("  rollback                                Rollback to previous configuration\n")
-			output.WriteString("  set                                     Set configuration parameters\n")
-			output.WriteString("  show                                    Show configuration and status\n")
-			output.WriteString("  system                                  System operations\n")
-			output.WriteString("  traceroute                              Trace route to destination\n")
-			vppCmd := exec.Command("vppctl", "?")
-			if vppOutput, err := vppCmd.CombinedOutput(); err == nil && len(vppOutput) > 0 {
-				vppStr := strings.TrimSpace(string(vppOutput))
-				if vppStr != "" {
-					output.WriteString(vppStr)
-					output.WriteString("\n")
+			for _, entry := range [][2]string{
+				{"clear", "Clear BGP sessions, counters or the screen"},
+				{"configure", "Enter configuration mode"},
+				{"exit", "Log out of the CLI"},
+				{"help", "Display this text"},
+				{"ping", "Ping a host"},
+				{"show", "Show system, routing and dataplane information"},
+				{"start", "Start a Linux shell"},
+				{"system", "Reboot or install the system"},
+				{"traceroute", "Trace the route to a host"},
+			} {
+				if verbPermitted(entry[0]) {
+					output.WriteString(helpText(entry[0], entry[1]))
 				}
 			}
+		} else {
+			output.WriteString(helpText("backup", "Export or import a configuration archive"))
+			output.WriteString(helpText("commit", "Commit the candidate configuration"))
+			output.WriteString(helpText("create", "Create WireGuard keypairs"))
+			output.WriteString(helpText("delete", "Delete configuration"))
+			output.WriteString(helpText("exit", "Leave configuration mode"))
+			output.WriteString(helpText("ping", "Ping a host"))
+			output.WriteString(helpText("rollback", "Load an earlier configuration"))
+			output.WriteString(helpText("set", "Set configuration"))
+			output.WriteString(helpText("show", "Show configuration and status"))
+			output.WriteString(helpText("system", "Reboot or install the system"))
+			output.WriteString(helpText("traceroute", "Trace the route to a host"))
+			output.WriteString(vppHelp())
 		}
 		printWithPager(output.String())
 		return
@@ -4204,7 +3887,7 @@ func isFloofOSHelpTopic(args []string) bool {
 	case "set", "show", "delete", "create", "clear":
 		switch args[1] {
 		case "all", "backups", "bgp", "hostname", "resource", "running-config",
-			"security", "service", "system", "traffic", "user", "users", "wireguard",
+			"firewall", "service", "system", "traffic", "user", "users", "wireguard",
 			"protocols", "routing-options", "ospf", "ospfv3", "bfd":
 			return true
 		}
@@ -4219,37 +3902,46 @@ func handleSystemCommands(line string, l *liner.State) {
 	}
 
 	if len(args) >= 2 && args[0] == "system" && args[1] == "reboot" {
-		if currentMode == ConfigurationMode && hasUnsavedChanges {
-			fmt.Println("Warning: You have unsaved configuration. Please 'commit' before reboot")
-			fmt.Print("Reboot anyway? (Y/N): ")
-		} else {
-			fmt.Print("Reboot system now? (Y/N): ")
-		}
-
-		response, err := l.Prompt("")
-		if err != nil {
-			fmt.Println("\nReboot cancelled.")
-			return
-		}
-		response = strings.TrimSpace(strings.ToUpper(response))
-		if response != "Y" && response != "YES" {
-			fmt.Println("Reboot cancelled.")
-			return
-		}
-
-		fmt.Println("Rebooting system...")
-		auditLogInfo("System reboot initiated")
-		cmd := exec.Command("systemctl", "reboot")
-		if err := cmd.Run(); err != nil {
-			cmd = exec.Command("reboot")
-			cmd.Run()
-		}
+		rebootSystem(func() (string, error) { return l.Prompt("") })
 		return
 	}
 
 	if !handleSystemConfigCommands(args) {
 		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 	}
+}
+
+var rebootCommands = [][]string{{"systemctl", "reboot"}, {"reboot"}}
+
+func rebootSystem(answer func() (string, error)) {
+	if count := pendingChangeCount(); count > 0 {
+		fmt.Printf("warning: %d uncommitted %s, commit before the reboot to keep %s\n", count, plural(count, "change", "changes"), plural(count, "it", "them"))
+		fmt.Print("Reboot anyway? (Y/N): ")
+	} else {
+		fmt.Print("Reboot system? (Y/N): ")
+	}
+
+	response, err := answer()
+	response = strings.ToUpper(strings.TrimSpace(response))
+	if err != nil || response != "Y" && response != "YES" {
+		fmt.Println("Reboot cancelled")
+		return
+	}
+
+	auditLogInfo("System reboot initiated")
+	logEvent(facilityUser, severityNotice, "SYSTEM_REBOOT", "reboot requested by user %s %s", eventUser(), sessionLabel())
+	fmt.Println("Rebooting...")
+	for _, command := range rebootCommands {
+		output, err := exec.Command(command[0], command[1:]...).CombinedOutput()
+		if err == nil {
+			return
+		}
+		fmt.Printf("error: %s failed: %v\n", strings.Join(command, " "), err)
+		if trimmed := strings.TrimSpace(string(output)); trimmed != "" {
+			fmt.Println("  " + trimmed)
+		}
+	}
+	auditLogError("System reboot failed")
 }
 
 func handleSystemCommandsInstantHelp(line string) {
@@ -4280,35 +3972,20 @@ func handleSystemConfigCommands(args []string) bool {
 		return setNTPServer(args[4:])
 	}
 
+	if len(args) >= 3 && args[0] == "set" && args[1] == "system" && args[2] == "name-server" {
+		return setNameServer(args[3:])
+	}
+
 	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "clock" {
 		return setSystemClock(args[3:])
 	}
 
-	if len(args) == 5 && args[0] == "set" && args[1] == "system" && args[2] == "logging" && args[3] == "routing" {
-		switch args[4] {
-		case "enable":
-			setLogBGPEnable()
-		case "disable":
-			setLogBGPDisable()
-		default:
-			return false
-		}
-		return true
+	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
+		return setSystemLogging(args[3:])
 	}
 
-	if len(args) >= 4 && args[0] == "set" && args[1] == "system" && args[2] == "logging" {
-		if len(args) > 4 {
-			return false
-		}
-		switch args[3] {
-		case "enable":
-			setLogSystemEnable()
-		case "disable":
-			setLogSystemDisable()
-		default:
-			return false
-		}
-		return true
+	if len(args) >= 5 && args[0] == "set" && args[1] == "system" && args[2] == "login" {
+		return setSystemLogin(args[3:])
 	}
 
 	return false
@@ -4321,7 +3998,7 @@ func setSystemTimezone(args []string) bool {
 
 	timezone := args[0]
 	if !isValidTimezone(timezone) {
-		fmt.Printf("Error: Unknown timezone '%s'\n", timezone)
+		fmt.Printf("error: unknown timezone '%s'\n", timezone)
 		fmt.Println("Type 'set system time-zone ?' for the list of supported timezones")
 		return true
 	}
@@ -4329,7 +4006,7 @@ func setSystemTimezone(args []string) bool {
 	if output, err := exec.Command("timedatectl", "set-timezone", timezone).CombinedOutput(); err != nil {
 		os.Remove("/etc/localtime")
 		if linkErr := exec.Command("ln", "-sf", "/usr/share/zoneinfo/"+timezone, "/etc/localtime").Run(); linkErr != nil {
-			fmt.Printf("Error: Failed to set timezone: %v\n", linkErr)
+			fmt.Printf("error: failed to set timezone: %v\n", linkErr)
 			if len(output) > 0 {
 				fmt.Print(string(output))
 			}
@@ -4344,13 +4021,15 @@ func setSystemTimezone(args []string) bool {
 	return true
 }
 
+var chronyConfigFiles = []string{"/etc/chrony/chrony.conf", "/etc/chrony.conf"}
+
 func chronyConfigPath() string {
-	for _, path := range []string{"/etc/chrony/chrony.conf", "/etc/chrony.conf"} {
+	for _, path := range chronyConfigFiles {
 		if _, err := os.Stat(path); err == nil {
 			return path
 		}
 	}
-	return "/etc/chrony/chrony.conf"
+	return chronyConfigFiles[0]
 }
 
 func setNTPServer(args []string) bool {
@@ -4361,12 +4040,12 @@ func setNTPServer(args []string) bool {
 	server := args[0]
 	service := detectNTPService()
 	if service == "" {
-		fmt.Println("Error: No NTP daemon is installed on this system")
+		fmt.Println("error: no NTP daemon is installed on this system")
 		fmt.Println("Install chrony to enable time synchronization")
 		return true
 	}
 	if service == "systemd-timesyncd" {
-		fmt.Println("Error: systemd-timesyncd does not support per-server configuration from the CLI")
+		fmt.Println("error: systemd-timesyncd does not support per-server configuration from the CLI")
 		fmt.Println("Install chrony to manage NTP servers")
 		return true
 	}
@@ -4393,14 +4072,14 @@ func setNTPServer(args []string) bool {
 	content += fmt.Sprintf("server %s iburst\n", server)
 
 	if err := os.WriteFile(confPath, []byte(content), 0644); err != nil {
-		fmt.Printf("Error: Failed to write %s: %v\n", confPath, err)
+		fmt.Printf("error: failed to write %s: %v\n", confPath, err)
 		return true
 	}
 
 	exec.Command("timedatectl", "set-ntp", "true").Run()
 
 	if output, err := exec.Command("systemctl", "restart", service).CombinedOutput(); err != nil {
-		fmt.Printf("Error: Failed to restart %s\n", service)
+		fmt.Printf("error: failed to restart %s\n", service)
 		if trimmed := strings.TrimSpace(string(output)); trimmed != "" {
 			fmt.Println(trimmed)
 		}
@@ -4413,6 +4092,56 @@ func setNTPServer(args []string) bool {
 	return true
 }
 
+func ntpServers() []string {
+	data, err := os.ReadFile(chronyConfigPath())
+	if err != nil {
+		return nil
+	}
+	var servers []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 2 && (fields[0] == "server" || fields[0] == "pool") {
+			servers = append(servers, fields[1])
+		}
+	}
+	return servers
+}
+
+func deleteNTPServer(args []string) bool {
+	if len(args) > 2 || len(args) >= 1 && args[0] != "server" {
+		return false
+	}
+
+	confPath := chronyConfigPath()
+	data, err := os.ReadFile(confPath)
+	if err != nil {
+		return true
+	}
+
+	var kept []string
+	removed := false
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && (fields[0] == "server" || fields[0] == "pool") && (len(args) < 2 || fields[1] == args[1]) {
+			removed = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if !removed {
+		return true
+	}
+
+	if err := os.WriteFile(confPath, []byte(strings.Join(kept, "\n")), 0644); err != nil {
+		fmt.Printf("error: could not write %s: %v\n", confPath, err)
+		return true
+	}
+	if service := detectNTPService(); service != "" {
+		exec.Command("systemctl", "restart", service).Run()
+	}
+	auditLogConfig("Removed NTP server " + strings.Join(args[1:], " "))
+	return true
+}
+
 func setSystemClock(args []string) bool {
 	if len(args) != 2 {
 		return false
@@ -4420,17 +4149,15 @@ func setSystemClock(args []string) bool {
 
 	datetime := strings.Join(args, " ")
 	if _, err := time.Parse("2006-01-02 15:04:05", datetime); err != nil {
-		fmt.Printf("Error: Invalid time '%s'\n", datetime)
+		fmt.Printf("error: invalid time '%s'\n", datetime)
 		fmt.Println("Format: YYYY-MM-DD HH:MM:SS")
 		return true
 	}
 
-	exec.Command("timedatectl", "set-ntp", "false").Run()
-
 	output, err := exec.Command("timedatectl", "set-time", datetime).CombinedOutput()
 	if err != nil {
 		if dateErr := exec.Command("date", "-s", datetime).Run(); dateErr != nil {
-			fmt.Printf("Error: Failed to set system clock: %v\n", err)
+			fmt.Printf("error: failed to set system clock: %v\n", err)
 			if trimmed := strings.TrimSpace(string(output)); trimmed != "" {
 				fmt.Println(trimmed)
 			}
@@ -4439,119 +4166,99 @@ func setSystemClock(args []string) bool {
 	}
 
 	fmt.Printf("System clock set to %s\n", datetime)
-	fmt.Println("NTP synchronization disabled, use 'set system ntp server' to re-enable")
-	hasUnsavedChanges = true
+	if servers := ntpServers(); len(servers) > 0 && isServiceActive(detectNTPService()) {
+		fmt.Printf("warning: NTP is active (%s) and moves the clock back to NTP time,\n", strings.Join(servers, ", "))
+		fmt.Println("         run 'delete system ntp' and commit first to keep a manual time")
+	}
 	auditLogConfig(fmt.Sprintf("Set system clock to %s", datetime))
 	return true
 }
 
-func handleDNSCommand(args []string) {
-	if len(args) < 3 {
-		fmt.Println("Usage: dns name-server <ip-address> [del]")
-		return
+var resolvConfFile = "/etc/resolv.conf"
+
+func nameServers() []string {
+	data, err := os.ReadFile(resolvConfFile)
+	if err != nil {
+		return nil
 	}
-
-	if args[1] != "name-server" {
-		fmt.Println("Usage: dns name-server <ip-address> [del]")
-		return
-	}
-
-	ipAddress := args[2]
-	isDelete := false
-
-	if len(args) >= 4 && args[3] == "del" {
-		isDelete = true
-	}
-
-	if isDelete {
-		fmt.Printf("Removing DNS nameserver %s...\n", ipAddress)
-
-		vppCmd := exec.Command("vppctl", "dns", "name-server", ipAddress, "del")
-		vppOutput, vppErr := vppCmd.CombinedOutput()
-		if vppErr != nil {
-			fmt.Printf("Error removing DNS from VPP: %v\n", vppErr)
-			if len(vppOutput) > 0 {
-				fmt.Print(string(vppOutput))
-			}
-		} else if len(vppOutput) > 0 {
-			fmt.Print(string(vppOutput))
+	var servers []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "nameserver" {
+			servers = append(servers, fields[1])
 		}
+	}
+	return servers
+}
 
-		resolvConf := "/etc/resolv.conf"
-		data, err := os.ReadFile(resolvConf)
-		if err != nil {
-			fmt.Printf("Warning: Could not read %s: %v\n", resolvConf, err)
-			return
-		}
-
-		lines := strings.Split(string(data), "\n")
-		var newLines []string
-		targetLine := "nameserver " + ipAddress
-		removed := false
-
-		for _, line := range lines {
-			if strings.TrimSpace(line) == targetLine {
-				removed = true
+func writeNameServers(servers []string) error {
+	var kept []string
+	if data, err := os.ReadFile(resolvConfFile); err == nil {
+		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+			if fields := strings.Fields(line); len(fields) >= 1 && fields[0] == "nameserver" || strings.TrimSpace(line) == "" {
 				continue
 			}
-			newLines = append(newLines, line)
-		}
-
-		if removed {
-			newContent := strings.Join(newLines, "\n")
-			err = os.WriteFile(resolvConf, []byte(newContent), 0644)
-			if err != nil {
-				fmt.Printf("Warning: Could not update %s: %v\n", resolvConf, err)
-			} else {
-				auditLogConfig(fmt.Sprintf("Removed DNS nameserver %s", ipAddress))
-			}
-		} else {
-			fmt.Printf("DNS nameserver %s not found in %s\n", ipAddress, resolvConf)
-		}
-
-	} else {
-		fmt.Printf("Adding DNS nameserver %s...\n", ipAddress)
-
-		vppCmd := exec.Command("vppctl", "dns", "name-server", ipAddress)
-		vppOutput, vppErr := vppCmd.CombinedOutput()
-		if vppErr != nil {
-			fmt.Printf("Error adding DNS to VPP: %v\n", vppErr)
-			if len(vppOutput) > 0 {
-				fmt.Print(string(vppOutput))
-			}
-		} else if len(vppOutput) > 0 {
-			fmt.Print(string(vppOutput))
-		}
-
-		resolvConf := "/etc/resolv.conf"
-		data, err := os.ReadFile(resolvConf)
-		if err != nil {
-			fmt.Printf("Warning: Could not read %s: %v\n", resolvConf, err)
-			return
-		}
-
-		content := string(data)
-		targetLine := "nameserver " + ipAddress
-
-		if strings.Contains(content, targetLine) {
-			fmt.Printf("DNS nameserver %s already in %s\n", ipAddress, resolvConf)
-			return
-		}
-
-		if !strings.HasSuffix(content, "\n") && len(content) > 0 {
-			content += "\n"
-		}
-		content += targetLine + "\n"
-
-		err = os.WriteFile(resolvConf, []byte(content), 0644)
-		if err != nil {
-			fmt.Printf("Warning: Could not update %s: %v\n", resolvConf, err)
-		} else {
-			auditLogConfig(fmt.Sprintf("Added DNS nameserver %s", ipAddress))
+			kept = append(kept, line)
 		}
 	}
+	for _, server := range servers {
+		kept = append(kept, "nameserver "+server)
+	}
+	content := strings.Join(kept, "\n")
+	if content != "" {
+		content += "\n"
+	}
+	return os.WriteFile(resolvConfFile, []byte(content), 0644)
+}
 
-	hasUnsavedChanges = true
+func setNameServer(args []string) bool {
+	if len(args) != 1 {
+		return false
+	}
+	address, err := netip.ParseAddr(args[0])
+	if err != nil || address.Zone() != "" {
+		fmt.Printf("error: invalid name server '%s' (expected an IPv4 or IPv6 address)\n", args[0])
+		return true
+	}
+
+	servers := nameServers()
+	for _, server := range servers {
+		if server == address.String() {
+			return true
+		}
+	}
+	if err := writeNameServers(append(servers, address.String())); err != nil {
+		fmt.Printf("error: could not update %s: %v\n", resolvConfFile, err)
+		return true
+	}
+	auditLogConfig(fmt.Sprintf("Added name server %s", address))
+	return true
+}
+
+func deleteNameServer(args []string) bool {
+	if len(args) > 1 {
+		return false
+	}
+	var kept []string
+	for _, server := range nameServers() {
+		if len(args) == 1 && server != args[0] {
+			kept = append(kept, server)
+		}
+	}
+	if err := writeNameServers(kept); err != nil {
+		fmt.Printf("error: could not update %s: %v\n", resolvConfFile, err)
+		return true
+	}
+	auditLogConfig("Removed name server " + strings.Join(args, " "))
+	return true
+}
+
+func interruptedByUser(err error) bool {
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok {
+		return false
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled() && status.Signal() == syscall.SIGINT
 }
 
 func executeVPP(args []string) {
@@ -4560,7 +4267,9 @@ func executeVPP(args []string) {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		err := cmd.Run()
-		if err != nil {
+		if interruptedByUser(err) {
+			fmt.Println()
+		} else if err != nil {
 			fmt.Printf("Error executing VPP command: %v\n", err)
 		}
 		return
@@ -4579,7 +4288,9 @@ func executeVPP(args []string) {
 
 	if err != nil {
 		lastCommandFailed = true
-		if len(output) == 0 {
+		if interruptedByUser(err) {
+			fmt.Println()
+		} else if len(output) == 0 {
 			fmt.Printf("Error executing VPP command: %v\n", err)
 		}
 	}
@@ -4603,7 +4314,9 @@ func executeBIRD(args []string) {
 
 	if err != nil {
 		lastCommandFailed = true
-		if len(output) == 0 {
+		if interruptedByUser(err) {
+			fmt.Println()
+		} else if len(output) == 0 {
 			fmt.Printf("Error executing BIRD command: %v\n", err)
 		}
 	}
@@ -4631,7 +4344,7 @@ func executeFloofOS(line string) {
 
 			minutes, convErr := strconv.Atoi(args[2])
 			if convErr != nil || minutes < 1 || minutes > 60 {
-				fmt.Println("Error: Confirmation timeout must be between 1 and 60 minutes")
+				fmt.Println("error: confirmation timeout must be between 1 and 60 minutes")
 				return
 			}
 
@@ -4639,14 +4352,19 @@ func executeFloofOS(line string) {
 		}
 
 		var commitComment string
-		if len(args) >= 3 && args[1] == "comment" {
-			commitComment = strings.Trim(args[2], "\"")
+		if tokens := config.Tokenize(line); len(tokens) >= 3 && tokens[1] == "comment" {
+			if len(tokens) > 3 {
+				fmt.Printf("unknown input `%s?'\n", tokens[3])
+				fmt.Println("put a comment with spaces in double quotes")
+				return
+			}
+			commitComment = strings.Trim(tokens[2], "\"")
 		}
 
 		commitSucceeded := false
 		if confirmMinutes > 0 {
 			if scheduleErr := scheduleCommitConfirm(confirmMinutes); scheduleErr != nil {
-				fmt.Printf("Error: Could not schedule the rollback timer: %v\n", scheduleErr)
+				fmt.Printf("error: could not schedule the rollback timer: %v\n", scheduleErr)
 				fmt.Println("Nothing was applied")
 				return
 			}
@@ -4658,19 +4376,44 @@ func executeFloofOS(line string) {
 			}()
 		}
 
+		var changes []config.Change
+		if configSession.Open() {
+			changes = configSession.Changes()
+		}
+
 		if configSession.Open() && !applyCandidate() {
+			return
+		}
+
+		syncLogging()
+		syncLoginAccounts()
+
+		firewallStatements := configSession.Candidate()
+		if !configSession.Open() {
+			firewallStatements = renderRunningConfig()
+		}
+		if !applyFirewall(firewallStatements) {
 			return
 		}
 
 		warnAbsentInterfaceConfig()
 
-		writeCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg dump -o /etc/vpp/dataplane.yaml")
-		writeOutput, writeErr := writeCmd.CombinedOutput()
-		if writeErr != nil {
-			fmt.Printf("Error: vppcfg dump failed: %v\n", writeErr)
-			if len(writeOutput) > 0 {
-				fmt.Print(string(writeOutput))
+		if vppRestorePending() {
+			fmt.Println("note: the interface configuration loaded by rollback or backup import is kept for the next reboot,")
+			fmt.Println("      interface changes made before that reboot are not saved")
+		} else {
+			writeCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg dump -o /etc/vpp/dataplane.yaml")
+			writeOutput, writeErr := writeCmd.CombinedOutput()
+			if writeErr != nil {
+				fmt.Printf("error: vppcfg dump failed: %v\n", writeErr)
+				if len(writeOutput) > 0 {
+					fmt.Print(string(writeOutput))
+				}
+				return
 			}
+		}
+		if err := stripVppcfgACLs(); err != nil {
+			fmt.Printf("error: cannot read %s: %v\n", vppcfgDumpFile, err)
 			return
 		}
 
@@ -4678,7 +4421,7 @@ func executeFloofOS(line string) {
 		checkCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg check -c /etc/vpp/dataplane.yaml")
 		checkOutput, checkErr := checkCmd.CombinedOutput()
 		if checkErr != nil {
-			fmt.Printf("Error: Configuration validation failed:\n")
+			fmt.Printf("error: configuration validation failed:\n")
 			if len(checkOutput) > 0 {
 				fmt.Print(string(checkOutput))
 			}
@@ -4688,15 +4431,25 @@ func executeFloofOS(line string) {
 		commitCmd := exec.Command("bash", "-c", "/etc/vppcfg/.venv/bin/vppcfg plan --novpp -c /etc/vpp/dataplane.yaml -o /etc/vpp/config/vppcfg.vpp")
 		commitOutput, commitErr := commitCmd.CombinedOutput()
 		if commitErr != nil {
-			fmt.Printf("Error: vppcfg plan failed:\n")
+			fmt.Printf("error: vppcfg plan failed:\n")
 			if len(commitOutput) > 0 {
 				fmt.Print(string(commitOutput))
 			}
 			return
 		}
+		if info, err := os.Stat(vppcfgConfigFile); err == nil && info.Size() == 0 {
+			os.WriteFile(vppcfgConfigFile, []byte("comment { vppcfg: no interface configuration }\n"), 0644)
+		}
 
-		if err := saveTailCommands(); err != nil {
-			fmt.Printf("Warning: Could not save tail.vpp: %v\n", err)
+		for _, command := range pendingVPPCommands() {
+			changes = append(changes, config.Change{Kind: config.ChangeAdded, New: command})
+		}
+		notes, tailErr := saveTailCommands()
+		for _, note := range notes {
+			fmt.Println(note)
+		}
+		if tailErr != nil {
+			fmt.Printf("warning: could not save %s: %v\n", tailVppFile, tailErr)
 		}
 
 		createAutoBackup(commitComment)
@@ -4709,6 +4462,7 @@ func executeFloofOS(line string) {
 
 		commitSucceeded = true
 		auditLogCommit("Configuration committed")
+		logCommit(changes, commitComment, confirmMinutes)
 
 		if confirmMinutes > 0 {
 			fmt.Printf("commit complete, confirmation required within %d minutes\n", confirmMinutes)
@@ -4717,6 +4471,7 @@ func executeFloofOS(line string) {
 		}
 
 		if cancelCommitConfirm() {
+			logEvent(facilityUser, severityNotice, "COMMIT_CONFIRMED", "user %s confirmed the commit", eventUser())
 			fmt.Println("commit confirmed")
 		}
 
@@ -4763,9 +4518,12 @@ func executeFloofOS(line string) {
 		if len(args) == 1 || (len(args) == 2 && args[1] == "0") {
 			if configSession.Open() {
 				configSession.Discard()
-				hasUnsavedChanges = false
+				hasUnsavedChanges = len(pendingVPPChanges) > 0
 			}
 			fmt.Println("candidate configuration discarded")
+			if count := len(pendingVPPCommands()); count > 0 {
+				fmt.Printf("note: %d VPP %s already ran and stay active, commit saves them to %s\n", count, plural(count, "command", "commands"), tailVppFile)
+			}
 			return
 		}
 
@@ -4777,7 +4535,7 @@ func executeFloofOS(line string) {
 		var rollbackNum int
 		_, err := fmt.Sscanf(args[1], "%d", &rollbackNum)
 		if err != nil || rollbackNum < 0 || rollbackNum > 49 {
-			fmt.Println("Error: Invalid rollback number (use 0-49)")
+			fmt.Println("error: invalid rollback number (use 0-49)")
 			fmt.Println("Type 'rollback ?' for help")
 			return
 		}
@@ -4796,38 +4554,6 @@ func executeFloofOS(line string) {
 			}
 			setHostname(args[2])
 			hasUnsavedChanges = true
-		} else if args[1] == "all" {
-			if len(args) >= 3 && args[2] == "logging" {
-				if len(args) == 4 && args[3] == "enable" {
-					setLogGlobalEnable()
-				} else if args[3] == "disable" && len(args) == 4 {
-					setLogGlobalDisable()
-				} else if args[3] == "disable" && len(args) == 5 && args[4] == "confirm" {
-					setLogGlobalDisableConfirmed()
-				} else {
-					fmt.Println("Usage: set all logging <enable|disable [confirm]>")
-				}
-			} else if len(args) >= 3 {
-				fmt.Printf("unknown input `%s?'\n", args[2])
-			} else {
-				fmt.Println("Usage: set all logging <enable|disable>")
-			}
-		} else if args[1] == "system" {
-			if len(args) == 4 && args[2] == "logging" && args[3] == "enable" {
-				setLogSystemEnable()
-			} else if len(args) == 4 && args[2] == "logging" && args[3] == "disable" {
-				setLogSystemDisable()
-			} else if len(args) == 5 && args[2] == "logging" && args[3] == "routing" && args[4] == "enable" {
-				setLogBGPEnable()
-			} else if len(args) == 5 && args[2] == "logging" && args[3] == "routing" && args[4] == "disable" {
-				setLogBGPDisable()
-			} else if len(args) >= 3 && args[2] != "logging" {
-				fmt.Printf("unknown input `%s?'\n", args[2])
-			} else {
-				fmt.Println("Usage: set system logging [routing] <enable|disable>")
-			}
-		} else if args[1] == "security" {
-			handleSecuritySetCommands(args[2:])
 		} else if args[1] == "service" {
 			handleServiceSetCommands(args[2:])
 		} else {
@@ -4835,33 +4561,17 @@ func executeFloofOS(line string) {
 		}
 
 	case "create":
-		if len(args) >= 2 && args[1] == "user" {
-			if len(args) < 4 || args[2] == "" {
-				fmt.Println("Usage: create user <username> password <password> [ssh-key <public-key>]")
-				return
-			}
-			if args[3] != "password" || len(args) < 5 {
-				fmt.Println("Usage: create user <username> password <password> [ssh-key <public-key>]")
-				return
-			}
-
-			username := args[2]
-			password := strings.Trim(args[4], "\"")
-
-			var sshKey string
-			if len(args) >= 7 && args[5] == "ssh-key" {
-				sshKey = strings.Trim(strings.Join(args[6:], " "), "\"")
-			}
-
-			createSimpleUserWithKey(username, password, sshKey)
-		} else if len(args) >= 3 && args[1] == "wireguard" && args[2] == "keypair" {
-			var keypairName string
-			if len(args) >= 5 && args[3] == "name" {
-				keypairName = args[4]
-			}
-			createWireguardKeypair(keypairName)
-		} else {
-			fmt.Println("Usage: create user <username> password <password> [ssh-key <public-key>]")
+		switch {
+		case len(args) == 3 && args[1] == "wireguard" && args[2] == "keypair":
+			createWireguardKeypair("")
+		case len(args) == 5 && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name":
+			createWireguardKeypair(args[4])
+		case len(args) == 4 && args[1] == "wireguard" && args[2] == "keypair" && args[3] == "name":
+			fmt.Println("error: missing keypair name")
+		case len(args) > 3 && args[1] == "wireguard" && args[2] == "keypair":
+			fmt.Printf("unknown input `%s?'\n", args[3])
+		default:
+			fmt.Println("Usage: create wireguard keypair [name <name>]")
 		}
 
 	case "show":
@@ -4874,27 +4584,29 @@ func executeFloofOS(line string) {
 		} else if len(args) == 2 && (args[1] == "backups" || args[1] == "backup") {
 			showAllBackups()
 		} else if len(args) >= 3 && args[1] == "system" && args[2] == "logging" {
-			showSystemLog(args[3:])
+			showSystemLogging(args[3:])
 		} else if len(args) == 3 && args[1] == "system" && args[2] == "commit" {
 			showCommitHistory()
 		} else if len(args) == 3 && args[1] == "system" && args[2] == "time" {
 			showSystemTime()
 		} else if len(args) == 2 && args[1] == "system" {
 			showSystem()
+		} else if len(args) == 2 && args[1] == "version" {
+			showVersion()
 		} else if len(args) == 2 && args[1] == "resource" {
 			showResource()
 		} else if len(args) == 2 && args[1] == "users" {
 			showUsers()
 		} else if len(args) >= 2 && args[1] == "bgp" {
 			showBGPCommand(args[2:])
-		} else if len(args) == 4 && args[1] == "traffic" && args[2] == "interface" {
-			showTrafficInterface(args[3])
+		} else if len(args) >= 2 && args[1] == "traffic" {
+			showTraffic(args[2:])
 		} else if len(args) == 3 && args[1] == "wireguard" && args[2] == "keypairs" {
 			showWireguardKeypairs()
 		} else if len(args) == 4 && args[1] == "wireguard" && args[2] == "keypair" {
 			showWireguardKeypair(args[3])
-		} else if len(args) >= 2 && args[1] == "security" {
-			handleSecurityShowCommands(args[2:])
+		} else if len(args) >= 2 && args[1] == "firewall" {
+			showFirewall(args[2:])
 		} else if len(args) >= 2 && args[1] == "service" {
 			handleServiceShowCommands(args[2:])
 		} else {
@@ -4902,16 +4614,12 @@ func executeFloofOS(line string) {
 		}
 
 	case "delete":
-		if len(args) >= 2 && args[1] == "user" {
-			if len(args) < 3 {
-				fmt.Println("Usage: delete user <username>")
-				return
-			}
-			deleteSystemUser(args[2])
-		} else if len(args) >= 4 && args[1] == "wireguard" && args[2] == "keypair" {
+		if len(args) == 4 && args[1] == "wireguard" && args[2] == "keypair" {
 			deleteWireguardKeypair(args[3])
-		} else if len(args) >= 2 && args[1] == "security" {
-			handleSecurityDeleteCommands(args[2:])
+		} else if len(args) > 4 && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Printf("unknown input `%s?'\n", args[4])
+		} else if len(args) == 3 && args[1] == "wireguard" && args[2] == "keypair" {
+			fmt.Println("error: missing keypair name")
 		} else if len(args) >= 2 && args[1] == "service" {
 			handleServiceDeleteCommands(args[2:])
 		} else if len(args) == 2 && args[1] == "hostname" {
@@ -4919,303 +4627,12 @@ func executeFloofOS(line string) {
 		} else if len(args) >= 2 && args[1] == "system" {
 			handleSystemDeleteCommands(args[2:])
 		} else {
-			fmt.Println("Usage: delete user <username> | delete hostname | delete system ... | delete security ... | delete service ... | delete protocols ... | delete routing-options ...")
+			fmt.Println("Usage: delete hostname | delete system ... | delete service ... | delete firewall ... | delete protocols ... | delete routing-options ...")
 		}
 
 	default:
 		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
-}
-
-func createSimpleUser(username, password string) {
-	createSimpleUserWithKey(username, password, "")
-}
-
-func createSimpleUserWithKey(username, password, sshKey string) {
-	if username == "" {
-		fmt.Println("Error: Invalid username (cannot be empty)")
-		return
-	}
-
-	if !isPasswordHash(password) && len(password) < 4 {
-		fmt.Println("Error: Password must be at least 4 characters")
-		return
-	}
-
-	if username == "root" {
-		createSystemUser(username, password, PrivilegeAdmin)
-
-		if sshKey != "" {
-			if err := security.AddSSHKey(username, sshKey); err != nil {
-				fmt.Printf("Warning: Failed to add SSH key: %v\n", err)
-			} else {
-				fmt.Println("SSH public key added for root")
-				auditLogInfo("Added SSH key for root")
-			}
-		}
-		return
-	}
-
-	createSystemUser(username, password, PrivilegeAdmin)
-
-	if sshKey != "" {
-		if err := security.AddSSHKey(username, sshKey); err != nil {
-			fmt.Printf("Warning: Failed to add SSH key: %v\n", err)
-			fmt.Println("User created successfully, but SSH key setup failed")
-		} else {
-			fmt.Printf("SSH public key added for user '%s'\n", username)
-			auditLogInfo(fmt.Sprintf("Added SSH key for user: %s", username))
-		}
-	}
-}
-
-func createSystemUser(username, password string, privilege UserPrivilege) {
-	if username == "root" {
-		fmt.Println("Updating root password...")
-		if err := setUnixPassword("root", password); err != nil {
-			fmt.Printf("Error: Failed to update root password: %v\n", err)
-			return
-		}
-		auditLogConfig("Updated root password")
-		fmt.Println("Root password updated successfully")
-		return
-	}
-
-	fmt.Printf("Creating user '%s'...\n", username)
-
-	checkCmd := exec.Command("id", username)
-	userExists := (checkCmd.Run() == nil)
-
-	if userExists {
-		fmt.Printf("User '%s' already exists, updating password...\n", username)
-
-		if err := setUnixPassword(username, password); err != nil {
-			fmt.Printf("Warning: Failed to update password: %v\n", err)
-		}
-	} else {
-		useraddCmd := exec.Command("useradd", "-m", "-s", "/bin/bash", username)
-		if err := useraddCmd.Run(); err != nil {
-			fmt.Printf("Error: Failed to create user account: %v\n", err)
-			return
-		}
-
-		if err := setUnixPassword(username, password); err != nil {
-			fmt.Printf("Error: Failed to set password: %v\n", err)
-			return
-		}
-	}
-
-	bashrcContent := `
-# FloofCTL Auto-launch
-if [[ -t 0 && -z "$FLOOFCTL_SHELL" ]]; then
-    if [ -x /usr/local/bin/cli ]; then
-        /usr/local/bin/cli || echo "CLI exited, returning to shell"
-    fi
-fi
-`
-	homeDir := fmt.Sprintf("/home/%s", username)
-	bashrcPath := fmt.Sprintf("%s/.bashrc", homeDir)
-
-	existingContent := ""
-	if data, err := os.ReadFile(bashrcPath); err == nil {
-		existingContent = string(data)
-	}
-
-	lines := strings.Split(existingContent, "\n")
-	var newLines []string
-	skipFloofCTL := false
-	for _, line := range lines {
-		if strings.Contains(line, "# FloofCTL Auto-launch") {
-			skipFloofCTL = true
-			continue
-		}
-		if skipFloofCTL {
-			if strings.TrimSpace(line) == "fi" {
-				skipFloofCTL = false
-			}
-			continue
-		}
-		newLines = append(newLines, line)
-	}
-
-	newContent := strings.Join(newLines, "\n")
-	newContent = strings.TrimSpace(newContent) + "\n" + bashrcContent
-
-	if err := os.WriteFile(bashrcPath, []byte(newContent), 0644); err != nil {
-		fmt.Printf("Warning: Failed to update .bashrc: %v\n", err)
-	} else {
-		exec.Command("chown", fmt.Sprintf("%s:%s", username, username), bashrcPath).Run()
-	}
-
-	sudoersContent := fmt.Sprintf("# FloofOS CLI sudoers for %s\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli *\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /sbin/ip netns exec dataplane /usr/bin/floof-cli\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/bin/vppctl *\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /usr/sbin/birdc *\n", username)
-	sudoersContent += fmt.Sprintf("%s ALL=(ALL) NOPASSWD: /etc/vppcfg/.venv/bin/vppcfg *\n", username)
-
-	sudoersFile := fmt.Sprintf("/etc/sudoers.d/cli-%s", username)
-	if err := os.WriteFile(sudoersFile, []byte(sudoersContent), 0440); err != nil {
-		fmt.Printf("Warning: Failed to create sudoers file: %v\n", err)
-	}
-
-	db, err := loadUsers()
-	if err != nil {
-		fmt.Printf("Error: Failed to load user database: %v\n", err)
-		return
-	}
-
-	found := false
-	for i, u := range db.Users {
-		if u.Username == username {
-			db.Users[i].Privilege = privilege
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		newUser := User{
-			Username:  username,
-			Privilege: privilege,
-			Created:   systemNow().Format("2006-01-02 15:04:05"),
-		}
-		db.Users = append(db.Users, newUser)
-	}
-
-	if err := saveUsers(db); err != nil {
-		fmt.Printf("Error: Failed to save user database: %v\n", err)
-		return
-	}
-
-	auditLogConfig(fmt.Sprintf("Created user '%s'", username))
-	fmt.Printf("User '%s' created successfully\n", username)
-	fmt.Println("User will automatically enter CLI on next login")
-}
-
-func deleteSystemUser(username string) {
-
-	if username == "root" {
-		fmt.Println("Error: Cannot delete root user")
-		return
-	}
-
-	if currentUser != nil && username == currentUser.Username {
-		fmt.Println("Error: Cannot delete currently logged-in user")
-		return
-	}
-
-	db, err := loadUsers()
-	if err != nil {
-		fmt.Printf("Error: Failed to load user database: %v\n", err)
-		return
-	}
-
-	found := false
-	newUsers := []User{}
-	for _, u := range db.Users {
-		if u.Username == username {
-			found = true
-			continue
-		}
-		newUsers = append(newUsers, u)
-	}
-
-	accountExists := exec.Command("id", username).Run() == nil
-	if !found && !accountExists {
-		fmt.Printf("Error: User '%s' does not exist\n", username)
-		return
-	}
-
-	if found {
-		db.Users = newUsers
-		if err := saveUsers(db); err != nil {
-			fmt.Printf("Error: Failed to save user database: %v\n", err)
-			return
-		}
-	}
-
-	os.Remove(fmt.Sprintf("/etc/sudoers.d/cli-%s", username))
-
-	if accountExists {
-		if err := exec.Command("userdel", "-r", username).Run(); err != nil {
-			fmt.Printf("Error: Failed to delete user '%s'\n", username)
-			return
-		}
-	}
-
-	auditLogConfig(fmt.Sprintf("Deleted user '%s'", username))
-	fmt.Printf("User '%s' deleted successfully\n", username)
-}
-
-type cliUserEntry struct {
-	Username  string
-	Home      string
-	HasSSHKey bool
-	LastLogin string
-	Created   string
-}
-
-func listCLIUsers() []cliUserEntry {
-	created := make(map[string]string)
-	if db, err := loadUsers(); err == nil {
-		for _, u := range db.Users {
-			created[u.Username] = u.Created
-		}
-	}
-
-	var entries []cliUserEntry
-	passwdData, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return entries
-	}
-
-	for _, line := range strings.Split(string(passwdData), "\n") {
-		parts := strings.Split(line, ":")
-		if len(parts) < 7 {
-			continue
-		}
-		username := parts[0]
-		uid, convErr := strconv.Atoi(parts[2])
-		if convErr != nil {
-			continue
-		}
-		if uid != 0 && uid < 1000 {
-			continue
-		}
-		if username == "nobody" || username == "nogroup" {
-			continue
-		}
-		switch parts[6] {
-		case "/usr/sbin/nologin", "/sbin/nologin", "/bin/false":
-			continue
-		}
-
-		entry := cliUserEntry{Username: username, Home: parts[5]}
-		if data, keyErr := os.ReadFile(parts[5] + "/.ssh/authorized_keys"); keyErr == nil {
-			entry.HasSSHKey = strings.TrimSpace(string(data)) != ""
-		}
-		entry.LastLogin = lastLoginOf(username)
-		if c, ok := created[username]; ok {
-			entry.Created = c
-		} else if uid == 0 {
-			entry.Created = "system"
-		} else {
-			entry.Created = "-"
-		}
-		entries = append(entries, entry)
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Username == "root" {
-			return true
-		}
-		if entries[j].Username == "root" {
-			return false
-		}
-		return entries[i].Username < entries[j].Username
-	})
-	return entries
 }
 
 func lastLoginOf(username string) string {
@@ -5240,17 +4657,6 @@ func lastLoginOf(username string) string {
 		return t.Format("2006-01-02 15:04:05")
 	}
 	return "-"
-}
-
-func listCLIUsernames() []string {
-	var names []string
-	for _, entry := range listCLIUsers() {
-		if entry.Username == "root" {
-			continue
-		}
-		names = append(names, entry.Username)
-	}
-	return names
 }
 
 func listAuditLogUsernames() []string {
@@ -5278,33 +4684,39 @@ func listAuditLogUsernames() []string {
 }
 
 func showUsers() {
-	entries := listCLIUsers()
-	if len(entries) == 0 {
+	accounts := loginAccounts()
+	if len(accounts) == 0 {
 		fmt.Println("No users configured")
 		return
 	}
 
-	var output strings.Builder
-	output.WriteString(fmt.Sprintf("%-20s %-8s %-20s %s\n", "Username", "SSH Key", "Last Login", "Created"))
-	for _, entry := range entries {
-		sshKey := "no"
-		if entry.HasSSHKey {
-			sshKey = "yes"
+	rows := [][]string{{"Username", "Class", "Services", "SSH keys", "Last login", "Created"}}
+	for _, account := range accounts {
+		entry := loginEntry(account.username)
+		class, created := className(entry.Privilege), valueOrDash(entry.Created)
+		if account.uid == 0 {
+			class, created = "super-user", "system"
 		}
-		output.WriteString(fmt.Sprintf("%-20s %-8s %-20s %s\n", entry.Username, sshKey, entry.LastLogin, entry.Created))
+		rows = append(rows, []string{account.username, class, strings.Join(allowedServices(&entry), ","),
+			strconv.Itoa(len(readAuthorizedKeys(account.home))), lastLoginOf(account.username), created})
+	}
+	output := formatColumns(rows)
+
+	if sessions := loginSessions(); len(sessions) > 0 {
+		sessionRows := [][]string{{"User", "TTY", "From", "Login since", "Idle"}}
+		for _, session := range sessions {
+			sessionRows = append(sessionRows, []string{session.user, session.tty, session.from, session.since, valueOrDash(session.idle)})
+		}
+		output += "\nLogged in:\n" + formatColumns(sessionRows)
 	}
 
-	if currentUser != nil {
-		output.WriteString(fmt.Sprintf("\nCurrent user: %s\n", currentUser.Username))
-	}
-
-	printWithPager(output.String())
+	printWithPager(output + "\n" + security.LoginProtectionStatus())
 }
 
-func showSystemLog(args []string) {
+func showAuditLog(args []string) {
 	if !isLoggingSystemEnabled() {
-		fmt.Println("Audit logging is disabled")
-		fmt.Println("Use 'set system logging enable' to resume recording")
+		fmt.Println("The CLI audit log is disabled")
+		fmt.Println("Use 'set system logging audit enable' to resume recording")
 		return
 	}
 
@@ -5322,18 +4734,18 @@ func showSystemLog(args []string) {
 		switch args[0] {
 		case "last":
 			if len(args) != 2 {
-				fmt.Println("Usage: show system logging last <lines>")
+				fmt.Println("Usage: show system logging audit last <entries>")
 				return
 			}
 			n, err := strconv.Atoi(args[1])
 			if err != nil || n <= 0 {
-				fmt.Printf("Error: Invalid line count '%s'\n", args[1])
+				fmt.Printf("error: invalid entry count '%s'\n", args[1])
 				return
 			}
 			lines = n
 		case "user":
 			if len(args) != 2 {
-				fmt.Println("Usage: show system logging user <username>")
+				fmt.Println("Usage: show system logging audit user <username>")
 				return
 			}
 			filter = args[1]
@@ -5468,149 +4880,42 @@ func auditEventName(level string) string {
 
 func showBGPLog(args []string) {
 	if !isLoggingBGPEnabled() {
-		fmt.Println("BGP logging is disabled")
-		fmt.Println("Use 'set log bgp enable' to view BGP logs")
+		fmt.Println("Routing logging is disabled")
+		fmt.Println("Use 'set system logging routing enable' to record BGP events")
 		return
 	}
 
-	syslogPath := "/var/log/syslog"
-
-	if _, err := os.Stat(syslogPath); os.IsNotExist(err) {
-		fmt.Println("No BGP logs found")
+	if len(args) > 0 && args[0] != "last" {
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return
 	}
 
-	lines := 100
-	matchPattern := ""
-	pipeMode := false
-
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "last":
-			if i+1 >= len(args) {
-				fmt.Println("Usage: show bgp logging last <lines>")
-				return
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n <= 0 {
-				fmt.Printf("Error: Invalid line count '%s'\n", args[i+1])
-				return
-			}
-			lines = n
-			i++
-		case "|":
-			pipeMode = true
-		case "match":
-			if !pipeMode || i+1 >= len(args) {
-				fmt.Println("Usage: show bgp logging [last <lines>] | match <pattern>")
-				return
-			}
-			matchPattern = args[i+1]
-			i++
-		default:
-			fmt.Printf("unknown input `%s?'\n", args[i])
-			return
-		}
-	}
-
-	file, err := os.Open(syslogPath)
-	if err != nil {
-		fmt.Printf("Error reading syslog: %v\n", err)
+	filter, problem := parseEventFilter(args)
+	if problem != "" {
+		fmt.Println(problem)
 		return
 	}
-	defer file.Close()
-
-	var matched []string
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.Contains(strings.ToLower(line), "bird") {
-			continue
-		}
-		if matchPattern != "" && !strings.Contains(strings.ToLower(line), strings.ToLower(matchPattern)) {
-			continue
-		}
-		matched = append(matched, line)
-		if len(matched) > lines {
-			matched = matched[1:]
-		}
-	}
-
-	if len(matched) == 0 {
-		fmt.Println("No BGP log entries found")
-		return
-	}
-
-	type logEntry struct {
-		timestamp string
-		source    string
-		message   string
-	}
-
-	var entries []logEntry
-	for _, line := range matched {
-		var entry logEntry
-		entry.source = "BIRD"
-
-		if len(line) > 25 && line[4] == '-' && line[10] == 'T' {
-			tEnd := strings.Index(line, " ")
-			if tEnd > 0 {
-				if ts, err := time.Parse(time.RFC3339Nano, line[:tEnd]); err == nil {
-					entry.timestamp = ts.Format("2006-01-02 15:04:05")
-					rest := line[tEnd+1:]
-					if idx := strings.Index(rest, ": "); idx >= 0 {
-						entry.message = rest[idx+2:]
-					} else {
-						entry.message = rest
-					}
-					entries = append(entries, entry)
-					continue
-				}
-			}
-		}
-
-		if len(line) > 15 {
-			monthStr := line[:15]
-			currentYear := time.Now().Year()
-			if ts, err := time.Parse("Jan  2 15:04:05", monthStr); err == nil {
-				ts = ts.AddDate(currentYear, 0, 0)
-				entry.timestamp = ts.Format("2006-01-02 15:04:05")
-				rest := line[16:]
-				if idx := strings.Index(rest, ": "); idx >= 0 {
-					entry.message = rest[idx+2:]
-				} else {
-					entry.message = rest
-				}
-				entries = append(entries, entry)
-				continue
-			}
-		}
-
-		entry.timestamp = ""
-		entry.message = line
-		entries = append(entries, entry)
-	}
-
-	var output strings.Builder
-	output.WriteString(fmt.Sprintf("BGP Logging (last %d entries):\n\n", lines))
-	output.WriteString(fmt.Sprintf("%-24s %-8s %s\n", "Date/Time", "Source", "Message"))
-	for _, e := range entries {
-		if e.timestamp != "" {
-			output.WriteString(fmt.Sprintf("%-24s %-8s %s\n", e.timestamp, e.source, e.message))
-		} else {
-			output.WriteString(fmt.Sprintf("%s\n", e.message))
-		}
-	}
-
-	printWithPager(output.String())
+	filter.prefix = "BGP_"
+	showEvents(filter)
 }
 
 var renderFullConfig = false
 
+func viewableConfiguration(output string) string {
+	if isSuperUser() {
+		return output
+	}
+	lines := strings.Split(output, "\n")
+	for index, line := range lines {
+		if line != "" && !strings.HasPrefix(line, "!") {
+			lines[index] = redactSecrets(line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func showConfiguration() {
-	printWithPager(buildConfiguration())
+	printWithPager(viewableConfiguration(buildConfiguration()))
 }
 
 func showFullConfiguration() {
@@ -5619,7 +4924,7 @@ func showFullConfiguration() {
 	output := buildConfiguration()
 	renderFullConfig = previous
 
-	printWithPager(output)
+	printWithPager(viewableConfiguration(output))
 }
 
 func renderRunningConfig() []string {
@@ -5643,43 +4948,14 @@ func renderRunningConfig() []string {
 func buildConfiguration() string {
 	var output strings.Builder
 
-	floofVersion := "1.0"
-	osReleaseData, err := os.ReadFile("/etc/os-release")
-	if err == nil {
-		lines := strings.Split(string(osReleaseData), "\n")
-		for _, line := range lines {
-			if strings.HasPrefix(line, "VERSION=") {
-				floofVersion = strings.Trim(strings.TrimPrefix(line, "VERSION="), "\"")
-				break
-			}
-		}
-	}
+	floofVersion := floofosRelease()
 
 	lastCommitTime := "never"
 	lastCommitUser := "unknown"
-	rollback0 := "/etc/floofos-config/commits/0"
+	rollback0 := fmt.Sprintf("%s/0", rollbackDir)
 	if info, err := os.Stat(rollback0); err == nil {
 		lastCommitTime = info.ModTime().In(systemZone()).Format("2006-01-02 15:04:05-07:00")
-		if logData, err := os.ReadFile("/var/log/floofos-audit.log"); err == nil {
-			logLines := strings.Split(string(logData), "\n")
-			for i := len(logLines) - 1; i >= 0; i-- {
-				if strings.Contains(logLines[i], "[COMMIT]") {
-					parts := strings.Split(logLines[i], " ")
-					for _, p := range parts {
-						if strings.HasPrefix(p, "user=") {
-							lastCommitUser = strings.TrimPrefix(p, "user=")
-							break
-						}
-					}
-					break
-				}
-			}
-		}
-		if lastCommitUser == "unknown" {
-			if currentUser, err := user.Current(); err == nil {
-				lastCommitUser = currentUser.Username
-			}
-		}
+		lastCommitUser = commitUser(rollback0)
 	}
 
 	output.WriteString(fmt.Sprintf("!Version FloofOS %s\n", floofVersion))
@@ -5701,30 +4977,13 @@ func buildConfiguration() string {
 			systemLines = append(systemLines, fmt.Sprintf("set system time-zone %s", t))
 		}
 	}
-	systemEnabled := true
-	routingEnabled := true
-	if logData, err := os.ReadFile("/etc/floofctl/log.conf"); err == nil {
-		lines := strings.Split(string(logData), "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "LOGGING_SYSTEM_ENABLED=") {
-				systemEnabled = strings.TrimPrefix(line, "LOGGING_SYSTEM_ENABLED=") == "true"
-			}
-			if strings.HasPrefix(line, "LOGGING_BGP_ENABLED=") {
-				routingEnabled = strings.TrimPrefix(line, "LOGGING_BGP_ENABLED=") == "true"
-			}
-		}
+	for _, server := range nameServers() {
+		systemLines = append(systemLines, "set system name-server "+server)
 	}
-	if systemEnabled {
-		systemLines = append(systemLines, "set system logging enable")
-	} else {
-		systemLines = append(systemLines, "set system logging disable")
+	for _, server := range ntpServers() {
+		systemLines = append(systemLines, "set system ntp server "+server)
 	}
-	if routingEnabled {
-		systemLines = append(systemLines, "set system logging routing enable")
-	} else {
-		systemLines = append(systemLines, "set system logging routing disable")
-	}
+	systemLines = append(systemLines, loggingConfigLines(renderFullConfig)...)
 	if len(systemLines) > 0 {
 		for _, l := range systemLines {
 			output.WriteString(l + "\n")
@@ -5732,131 +4991,8 @@ func buildConfiguration() string {
 		output.WriteString("!\n")
 	}
 
-	globalEnabled := true
-	if logData, err := os.ReadFile("/etc/floofctl/log.conf"); err == nil {
-		lines := strings.Split(string(logData), "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "LOGGING_GLOBAL_ENABLED=") {
-				globalEnabled = strings.TrimPrefix(line, "LOGGING_GLOBAL_ENABLED=") == "true"
-			}
-		}
-	}
-	if globalEnabled {
-		output.WriteString("set all logging enable\n")
-	} else {
-		output.WriteString("set all logging disable\n")
-	}
-	output.WriteString("!\n")
-
-	if passwdData, err := os.ReadFile("/etc/passwd"); err == nil {
-		lines := strings.Split(string(passwdData), "\n")
-		userLines := []string{}
-		for _, line := range lines {
-			if line == "" {
-				continue
-			}
-			parts := strings.Split(line, ":")
-			if len(parts) < 7 {
-				continue
-			}
-			username := parts[0]
-			uidStr := parts[2]
-			shell := parts[6]
-
-			uidNum, err := strconv.Atoi(uidStr)
-			if err != nil || uidNum < 1000 {
-				continue
-			}
-			if username == "nobody" || username == "nogroup" || username == "nfsnobody" {
-				continue
-			}
-			if shell == "/usr/sbin/nologin" || shell == "/bin/false" || shell == "/sbin/nologin" {
-				continue
-			}
-
-			hash := readShadowHash(username)
-			if hash == "" {
-				hash = "*"
-			}
-			userLines = append(userLines, fmt.Sprintf("create user %s password \"%s\"", username, hash))
-			for _, key := range readAuthorizedKeys(parts[5]) {
-				userLines = append(userLines, fmt.Sprintf("set service ssh key %s \"%s\"", username, key))
-			}
-		}
-		if len(userLines) > 0 {
-			for _, l := range userLines {
-				output.WriteString(l + "\n")
-			}
-			output.WriteString("!\n")
-		}
-	}
-
-	vppCommands := getVPPConfigGroupedClean()
-	if len(vppCommands) > 0 {
-		for _, group := range vppCommands {
-			for _, cmd := range group {
-				output.WriteString(cmd + "\n")
-			}
-			output.WriteString("!\n")
-		}
-	}
-
-	if len(pendingTailCommands) > 0 {
-		tailGroups := make(map[string][]string)
-		tailGroupOrder := []string{}
-		for cmd := range pendingTailCommands {
-			parts := strings.Fields(cmd)
-			var prefix string
-			if len(parts) >= 2 {
-				prefix = parts[0] + " " + parts[1]
-			} else if len(parts) == 1 {
-				prefix = parts[0]
-			} else {
-				continue
-			}
-			if _, exists := tailGroups[prefix]; !exists {
-				tailGroupOrder = append(tailGroupOrder, prefix)
-			}
-			tailGroups[prefix] = append(tailGroups[prefix], cmd)
-		}
-		for _, prefix := range tailGroupOrder {
-			for _, cmd := range tailGroups[prefix] {
-				output.WriteString(cmd + "\n")
-			}
-			output.WriteString("!\n")
-		}
-	}
-
-	output.WriteString(routingRunningConfig())
-
-	securityLines := []string{}
-	firewallEnabled := false
-	cmd := exec.Command("systemctl", "is-active", "nftables-dataplane.service")
-	if cmdOutput, err := cmd.CombinedOutput(); err == nil && strings.TrimSpace(string(cmdOutput)) == "active" {
-		firewallEnabled = true
-	}
-
-	if firewallEnabled {
-		securityLines = append(securityLines, "set security firewall enable")
-		nftCmd := exec.Command("nft", "list", "table", "inet", "floofos")
-		if nftOutput, err := nftCmd.CombinedOutput(); err == nil {
-			rules := parseFirewallRulesForConfig(string(nftOutput))
-			securityLines = append(securityLines, rules...)
-		}
-	} else {
-		securityLines = append(securityLines, "set security firewall disable")
-	}
-
-	fail2banCmd := exec.Command("systemctl", "is-active", "fail2ban")
-	if fail2banOutput, err := fail2banCmd.CombinedOutput(); err == nil && strings.TrimSpace(string(fail2banOutput)) == "active" {
-		securityLines = append(securityLines, "set security fail2ban enable")
-	} else {
-		securityLines = append(securityLines, "set security fail2ban disable")
-	}
-
-	if len(securityLines) > 0 {
-		for _, l := range securityLines {
+	if userLines := loginConfigLines(renderFullConfig); len(userLines) > 0 {
+		for _, l := range userLines {
 			output.WriteString(l + "\n")
 		}
 		output.WriteString("!\n")
@@ -5917,6 +5053,10 @@ func buildConfiguration() string {
 	if renderFullConfig || sshPasswordAuth != "enable" {
 		sshLines = append(sshLines, fmt.Sprintf("set service ssh password-auth %s", sshPasswordAuth))
 	}
+	if limit := security.GetSSHRateLimit(); renderFullConfig || limit != security.DefaultSSHRateLimit {
+		sshLines = append(sshLines, fmt.Sprintf("set service ssh rate-limit %d", limit))
+	}
+	sshLines = append(sshLines, telnetConfigLines(renderFullConfig)...)
 
 	if len(sshLines) > 0 {
 		for _, l := range sshLines {
@@ -5925,56 +5065,33 @@ func buildConfiguration() string {
 		output.WriteString("!\n")
 	}
 
-	snmpdActive := false
-	cmd = exec.Command("systemctl", "is-active", "snmpd-dataplane.service")
-	if cmdOutput, err := cmd.CombinedOutput(); err == nil && strings.TrimSpace(string(cmdOutput)) == "active" {
-		snmpdActive = true
-	}
-
-	if snmpdActive {
-		snmpLines := []string{"set service snmp enable"}
-
-		snmpCommunity := "public"
-		snmpLocation := ""
-		snmpContact := ""
-
-		if snmpData, err := os.ReadFile("/etc/snmp/snmpd-dataplane.conf"); err == nil {
-			lines := strings.Split(string(snmpData), "\n")
-			for _, line := range lines {
-				trimmed := strings.TrimSpace(line)
-				if strings.HasPrefix(trimmed, "#") || trimmed == "" {
-					continue
-				}
-				if strings.HasPrefix(trimmed, "rocommunity ") {
-					parts := strings.Fields(trimmed)
-					if len(parts) >= 2 {
-						snmpCommunity = parts[1]
-					}
-				}
-				if strings.HasPrefix(trimmed, "syslocation ") {
-					snmpLocation = strings.TrimPrefix(trimmed, "syslocation ")
-				}
-				if strings.HasPrefix(trimmed, "syscontact ") {
-					snmpContact = strings.TrimPrefix(trimmed, "syscontact ")
-				}
-			}
+	if settings := snmp.Load(); settings.Community != "" && snmp.Enabled() {
+		snmpLines := []string{"set service snmp community " + settings.Community}
+		if settings.Location != "" {
+			snmpLines = append(snmpLines, "set service snmp location "+routing.Quote(settings.Location))
 		}
-
-		if renderFullConfig || snmpCommunity != "public" {
-			snmpLines = append(snmpLines, fmt.Sprintf("set service snmp community %s", snmpCommunity))
+		if settings.Contact != "" {
+			snmpLines = append(snmpLines, "set service snmp contact "+routing.Quote(settings.Contact))
 		}
-		if snmpLocation != "" {
-			snmpLines = append(snmpLines, fmt.Sprintf("set service snmp location %s", snmpLocation))
-		}
-		if snmpContact != "" {
-			snmpLines = append(snmpLines, fmt.Sprintf("set service snmp contact %s", snmpContact))
-		}
-
 		for _, l := range snmpLines {
 			output.WriteString(l + "\n")
 		}
 		output.WriteString("!\n")
 	}
+
+	vppCommands := getVPPConfigGroupedClean()
+	if len(vppCommands) > 0 {
+		for _, group := range vppCommands {
+			for _, cmd := range group {
+				output.WriteString(cmd + "\n")
+			}
+			output.WriteString("!\n")
+		}
+	}
+
+	output.WriteString(tailRunningConfig())
+	output.WriteString(routingRunningConfig())
+	output.WriteString(firewallRunningConfig())
 
 	output.WriteString("end\n")
 	return output.String()
@@ -6038,8 +5155,9 @@ func getVPPConfigGrouped() [][]string {
 
 func getVPPConfigGroupedClean() [][]string {
 	var allCommands []string
+	seen := map[string]bool{}
 
-	for _, file := range []string{"/etc/vpp/config/head.vpp", "/etc/vpp/config/vppcfg.vpp"} {
+	for _, file := range []string{"/etc/vpp/config/head.vpp", vppcfgConfigFile} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			continue
@@ -6050,9 +5168,16 @@ func getVPPConfigGroupedClean() [][]string {
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
 				continue
 			}
-			if strings.HasPrefix(trimmed, "comment {") {
+			if strings.HasPrefix(trimmed, "comment {") || strings.HasPrefix(trimmed, "wait ") {
 				continue
 			}
+			if fields := strings.Fields(trimmed); len(fields) == 5 && fields[0] == "set" && fields[1] == "interface" && fields[2] == "tag" && fields[4] == "vppcfg" {
+				continue
+			}
+			if seen[trimmed] {
+				continue
+			}
+			seen[trimmed] = true
 			allCommands = append(allCommands, trimmed)
 		}
 	}
@@ -6098,74 +5223,6 @@ func getVPPConfigGroupedClean() [][]string {
 	return result
 }
 
-func parseFirewallRulesForConfig(rulesetStr string) []string {
-	var rules []string
-
-	lines := strings.Split(rulesetStr, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-
-		if !strings.Contains(line, "accept") && !strings.Contains(line, "drop") {
-			continue
-		}
-
-		if strings.Contains(line, "type filter hook") ||
-			strings.Contains(line, "policy") ||
-			strings.Contains(line, "iif") ||
-			strings.Contains(line, "counter log prefix") ||
-			strings.Contains(line, "ct state established") ||
-			strings.Contains(line, "ct state invalid") {
-			continue
-		}
-
-		if strings.Contains(line, `comment "system-`) {
-			continue
-		}
-
-		commentRegex := regexp.MustCompile(`comment "([^"]+)"`)
-		matches := commentRegex.FindStringSubmatch(line)
-		if len(matches) < 2 {
-			continue
-		}
-		ruleName := matches[1]
-
-		protocol := ""
-		if strings.Contains(line, "tcp dport") {
-			protocol = "tcp"
-		} else if strings.Contains(line, "udp dport") {
-			protocol = "udp"
-		}
-
-		port := ""
-		portRegex := regexp.MustCompile(`(tcp|udp) dport (\d+)`)
-		if portMatches := portRegex.FindStringSubmatch(line); len(portMatches) > 2 {
-			port = portMatches[2]
-		}
-
-		srcAddress := ""
-		srcRegex := regexp.MustCompile(`ip saddr ([0-9./]+)`)
-		if srcMatches := srcRegex.FindStringSubmatch(line); len(srcMatches) > 1 {
-			srcAddress = srcMatches[1]
-		}
-
-		action := "accept"
-		if strings.Contains(line, "drop") {
-			action = "drop"
-		}
-
-		if protocol != "" && port != "" {
-			configLine := fmt.Sprintf("set security firewall rule %s protocol %s port %s", ruleName, protocol, port)
-			if srcAddress != "" && srcAddress != "0.0.0.0/0" {
-				configLine += fmt.Sprintf(" src-address %s", srcAddress)
-			}
-			configLine += fmt.Sprintf(" action %s", action)
-			rules = append(rules, configLine)
-		}
-	}
-
-	return rules
-}
-
 func isBIRDCommand(line string) bool {
 	birdCmds := []string{"protocols", "symbols", "route", "filter", "enable", "disable", "restart", "reload"}
 
@@ -6206,12 +5263,13 @@ func isFloofOSCommand(line string) bool {
 	}
 
 	if firstWord == "create" && len(args) >= 2 {
-		if args[1] == "user" || args[1] == "wireguard" {
+		if args[1] == "wireguard" {
 			return true
 		}
 	}
 	if firstWord == "delete" && len(args) >= 2 {
-		if args[1] == "user" || args[1] == "security" || args[1] == "service" || args[1] == "wireguard" || args[1] == "bgp" {
+		if args[1] == "service" || args[1] == "wireguard" || args[1] == "bgp" ||
+			args[1] == "hostname" || args[1] == "system" {
 			return true
 		}
 	}
@@ -6225,7 +5283,7 @@ func isFloofOSCommand(line string) bool {
 	if firstWord == "set" && len(args) >= 2 {
 		secondWord := args[1]
 		if secondWord == "bgp" || secondWord == "hostname" ||
-			secondWord == "security" || secondWord == "service" ||
+			secondWord == "service" ||
 			secondWord == "all" {
 			return true
 		}
@@ -6239,10 +5297,10 @@ func isFloofOSCommand(line string) bool {
 		secondWord := args[1]
 		if secondWord == "running-config" || secondWord == "backups" || secondWord == "backup" ||
 			secondWord == "system" || secondWord == "resource" || secondWord == "users" || secondWord == "log" ||
-			secondWord == "security" || secondWord == "service" {
+			secondWord == "firewall" || secondWord == "service" || (secondWord == "version" && len(args) == 2) {
 			return true
 		}
-		if secondWord == "traffic" && len(args) >= 4 && args[2] == "interface" {
+		if secondWord == "traffic" {
 			return true
 		}
 		if secondWord == "wireguard" && len(args) >= 3 {
@@ -6271,6 +5329,9 @@ func showBGPCommand(args []string) {
 
 	case "logging":
 		showBGPLog(args[1:])
+
+	case "bmp":
+		showBGPBMP(args[1:])
 
 	case "peer":
 		if len(args) < 2 {
@@ -6473,7 +5534,7 @@ func pathvectorStatus() ([]bgpSession, string, bool) {
 	raw := string(output)
 
 	if err != nil && len(output) == 0 {
-		fmt.Printf("Error: pathvector status failed: %v\n", err)
+		fmt.Printf("error: pathvector status failed: %v\n", err)
 		fmt.Println("Make sure pathvector is installed and BGP is configured")
 		return nil, "", false
 	}
@@ -6482,7 +5543,7 @@ func pathvectorStatus() ([]bgpSession, string, bool) {
 		if _, configured := runningRoutingConfig().GlobalValue("set protocols bgp asn <ASN>"); !configured {
 			return nil, "", true
 		}
-		fmt.Println("Error: pathvector could not read the BGP configuration")
+		fmt.Println("error: pathvector could not read the BGP configuration")
 		if message != "" {
 			fmt.Printf("  %s\n", message)
 		}
@@ -6532,6 +5593,10 @@ func showBGPSummary() {
 	out.WriteString(fmt.Sprintf("  Sessions:      %d total, %d established, %d down\n",
 		len(sessions), established, len(sessions)-established))
 	out.WriteString(fmt.Sprintf("  Prefixes:      %d received, %d advertised\n", received, advertised))
+	if stations := running.BMPStations(); len(stations) > 0 {
+		bmp, _ := bmpSessions()
+		out.WriteString(fmt.Sprintf("  BMP:           %s\n", bmpSummary(stations, bmp)))
+	}
 
 	out.WriteString("\n")
 	out.WriteString(bgpSessionTable(sessions))
@@ -6565,7 +5630,7 @@ func showBGPPeerDetail(peerName string) {
 	output, err := cmd.CombinedOutput()
 
 	if err != nil {
-		fmt.Printf("Error: BIRD command failed: %v\n", err)
+		fmt.Printf("error: BIRD command failed: %v\n", err)
 		fmt.Println("Make sure BIRD is running in dataplane namespace")
 		return
 	}
@@ -6669,12 +5734,16 @@ func executeBIRDRaw(birdCmd string) (string, error) {
 	cmdArgs := append([]string{"netns", "exec", "dataplane", "birdc"}, strings.Fields(birdCmd)...)
 	cmd := exec.Command("ip", cmdArgs...)
 	output, err := cmd.CombinedOutput()
+	if interruptedByUser(err) {
+		fmt.Println()
+		return string(output), nil
+	}
 	return string(output), err
 }
 
 func showRouteOriginAS(asn string) {
 	if _, err := strconv.Atoi(asn); err != nil {
-		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		fmt.Printf("error: invalid ASN '%s' - must be a number\n", asn)
 		return
 	}
 	birdCmd := fmt.Sprintf("show route where bgp_path.last = %s all", asn)
@@ -6691,7 +5760,7 @@ func showRouteOriginAS(asn string) {
 
 func showRouteTransitAS(asn string) {
 	if _, err := strconv.Atoi(asn); err != nil {
-		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		fmt.Printf("error: invalid ASN '%s' - must be a number\n", asn)
 		return
 	}
 	birdCmd := fmt.Sprintf("show route where bgp_path ~ [ %s ] all", asn)
@@ -6719,7 +5788,7 @@ func showRouteCommunity(tag string) {
 		if len(commaParts) == 2 {
 			birdCmd = fmt.Sprintf("show route where (%s, %s) ~ bgp_community all", commaParts[0], commaParts[1])
 		} else {
-			fmt.Println("Error: Invalid community format")
+			fmt.Println("error: invalid community format")
 			fmt.Println("  Standard community: A:B or A,B          (e.g. 65000:100)")
 			fmt.Println("  Large community:                        A:B:C        (e.g. 65000:100:200)")
 			return
@@ -6747,7 +5816,7 @@ func showRouteRPKIStatus(status string) {
 	case "unknown":
 		roaConst = "ROA_UNKNOWN"
 	default:
-		fmt.Printf("Error: Invalid RPKI status '%s'\n", status)
+		fmt.Printf("error: invalid RPKI status '%s'\n", status)
 		fmt.Println("  Valid options: valid, invalid, unknown")
 		return
 	}
@@ -6766,7 +5835,7 @@ func showRouteRPKIStatus(status string) {
 
 func showRouteRPKICheck(prefix string, asn string) {
 	if _, err := strconv.Atoi(asn); err != nil {
-		fmt.Printf("Error: Invalid ASN '%s' - must be a number\n", asn)
+		fmt.Printf("error: invalid ASN '%s' - must be a number\n", asn)
 		return
 	}
 
@@ -6851,47 +5920,34 @@ func findMatchingBIRDProtocols(peerName string) []string {
 	output, err := cmd.CombinedOutput()
 
 	if err != nil {
-		fmt.Printf("Error: BIRD command failed: %v\n", err)
+		fmt.Printf("error: BIRD command failed: %v\n", err)
 		fmt.Println("Make sure BIRD is running in dataplane namespace")
 		return nil
 	}
 
-	lines := strings.Split(string(output), "\n")
-	var matchingProtocols []string
+	return peerProtocols(peerName, string(output))
+}
 
-	peerUpper := strings.ToUpper(peerName)
-	peerNoDash := strings.ReplaceAll(peerUpper, "-", "")
-	peerWithUnderscore := strings.ReplaceAll(peerUpper, "-", "_")
+var peerProtocolSuffix = regexp.MustCompile(`^_AS\d+_v[46](_\d+)?$`)
 
-	for _, line := range lines {
+func peerProtocols(peerName, protocols string) []string {
+	sanitized := routing.Sanitize(peerName)
+	var matching []string
+	for _, line := range strings.Split(protocols, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 1 {
+		if len(fields) == 0 || sanitized == "" {
 			continue
 		}
-		protoName := fields[0]
-		protoUpper := strings.ToUpper(protoName)
-
-		if strings.Contains(protoUpper, peerNoDash) || strings.Contains(protoUpper, peerWithUnderscore) || strings.Contains(protoUpper, peerUpper) {
-			found := false
-			for _, p := range matchingProtocols {
-				if p == protoName {
-					found = true
-					break
-				}
-			}
-			if !found {
-				matchingProtocols = append(matchingProtocols, protoName)
-			}
+		if rest, found := strings.CutPrefix(fields[0], sanitized); found && peerProtocolSuffix.MatchString(rest) && !hasToken(matching, fields[0]) {
+			matching = append(matching, fields[0])
 		}
 	}
 
-	if len(matchingProtocols) == 0 {
-		fmt.Printf("No BIRD protocol matching '%s' found\n", peerName)
-		fmt.Println("Note: BIRD protocol names follow pattern: PEERNAME_AS{asn}_v{4|6}")
-		fmt.Println("                                          Dashes in peer names are removed (ibgp-cyber -> IBGPCYBER)")
+	if len(matching) == 0 {
+		fmt.Printf("error: BGP peer '%s' has no BIRD session\n", peerName)
+		fmt.Printf("  its sessions are named %s_AS<asn>_v4 and %s_AS<asn>_v6, see 'show protocols'\n", sanitized, sanitized)
 	}
-
-	return matchingProtocols
+	return matching
 }
 
 func showBGPPeerAdvertisedRoutes(peerName string) {
@@ -6931,6 +5987,12 @@ func showBGPPeerReceivedRoutes(peerName string) {
 		if i > 0 {
 			allOutput.WriteString("\n---\n\n")
 		}
+		if routes, found := importTableRoutes(proto); found {
+			allOutput.WriteString(fmt.Sprintf("Received routes for %s (pre-policy, from the import table):\n", proto))
+			allOutput.WriteString(routes)
+			continue
+		}
+
 		routeCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "route", "protocol", proto, "all")
 		routeOutput, routeErr := routeCmd.CombinedOutput()
 
@@ -6940,10 +6002,26 @@ func showBGPPeerReceivedRoutes(peerName string) {
 		}
 
 		cleaned := cleanBIRDOutput(string(routeOutput))
-		allOutput.WriteString(fmt.Sprintf("Received routes for %s:\n", proto))
+		allOutput.WriteString(fmt.Sprintf("Received routes for %s (post-policy, import table disabled):\n", proto))
 		allOutput.WriteString(cleaned)
 	}
 	printWithPager(allOutput.String())
+}
+
+func importTableRoutes(proto string) (string, bool) {
+	var routes strings.Builder
+	found := false
+	for _, channel := range []string{"ipv4", "ipv6"} {
+		name := proto + "." + channel
+		output, err := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "route", "import", "table", name, "all").CombinedOutput()
+		text := string(output)
+		if err != nil || strings.Contains(text, "No import table") || strings.Contains(text, "Channel "+name+" not found") {
+			continue
+		}
+		found = true
+		routes.WriteString(cleanBIRDOutput(text))
+	}
+	return routes.String(), found
 }
 
 func showBGPPeerRejectedRoutes(peerName string) {
@@ -6977,7 +6055,7 @@ func showBGPNeighbor(neighborIP string) {
 	output, err := cmd.CombinedOutput()
 
 	if err != nil && len(output) == 0 {
-		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		fmt.Printf("error: pathvector command failed: %v\n", err)
 		return
 	}
 
@@ -7018,7 +6096,7 @@ func showBGPNeighborDetail(neighborIP string) {
 	output, err := cmd.CombinedOutput()
 
 	if err != nil && len(output) == 0 {
-		fmt.Printf("Error: pathvector command failed: %v\n", err)
+		fmt.Printf("error: pathvector command failed: %v\n", err)
 		return
 	}
 
@@ -7047,129 +6125,71 @@ func showBGPNeighborDetail(neighborIP string) {
 	showBGPPeerDetail(matchedPeer)
 }
 
+func uptimeText(seconds float64) string {
+	days := int(seconds / 86400)
+	hours := int(seconds/3600) % 24
+	minutes := int(seconds/60) % 60
+
+	var parts []string
+	if days > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", days, plural(days, "day", "days")))
+	}
+	if days > 0 || hours > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", hours, plural(hours, "hour", "hours")))
+	}
+	parts = append(parts, fmt.Sprintf("%d %s", minutes, plural(minutes, "minute", "minutes")))
+	return strings.Join(parts, ", ")
+}
+
 func showSystem() {
-	fmt.Println()
-	fmt.Println("System Information")
-	fmt.Println()
-
-	floofVersion := "Unknown"
-	osReleaseData, err := os.ReadFile("/etc/os-release")
-	if err == nil {
-		lines := strings.Split(string(osReleaseData), "\n")
-		for _, line := range lines {
-			if strings.HasPrefix(line, "VERSION=") {
-				floofVersion = strings.Trim(strings.TrimPrefix(line, "VERSION="), "\"")
-				break
-			} else if strings.HasPrefix(line, "PRETTY_NAME=") {
-				name := strings.Trim(strings.TrimPrefix(line, "PRETTY_NAME="), "\"")
-				if strings.Contains(name, "FloofOS") {
-					floofVersion = name
-				}
-			}
-		}
-	}
-	if floofVersion == "Unknown" {
-		lsbCmd := exec.Command("lsb_release", "-d", "-s")
-		if lsbOutput, err := lsbCmd.Output(); err == nil {
-			floofVersion = strings.TrimSpace(string(lsbOutput))
-		}
+	var out strings.Builder
+	line := func(label, value string) {
+		out.WriteString(fmt.Sprintf("%-18s %s\n", label+":", value))
 	}
 
-	hostname, _ := os.Hostname()
+	line("Hostname", routerHostname())
+	line("FloofOS", fmt.Sprintf("%s (%s)", floofosRelease(), runtime.GOARCH))
+	line("Model", hardwareModel())
+	line("Kernel", kernelVersion())
 
-	uptimeData, _ := os.ReadFile("/proc/uptime")
-	uptimeStr := "Unknown"
-	if len(uptimeData) > 0 {
-		parts := strings.Fields(string(uptimeData))
-		if len(parts) > 0 {
-			uptimeSec, _ := strconv.ParseFloat(parts[0], 64)
-			days := int(uptimeSec / 86400)
-			hours := int((uptimeSec - float64(days*86400)) / 3600)
-			minutes := int((uptimeSec - float64(days*86400) - float64(hours*3600)) / 60)
-			uptimeStr = fmt.Sprintf("%d days, %d hours, %d minutes", days, hours, minutes)
+	if data, err := os.ReadFile("/proc/uptime"); err == nil {
+		if fields := strings.Fields(string(data)); len(fields) > 0 {
+			seconds, _ := strconv.ParseFloat(fields[0], 64)
+			booted := systemNow().Add(-time.Duration(seconds) * time.Second)
+			line("Uptime", fmt.Sprintf("%s (booted %s)", uptimeText(seconds), booted.Format("2006-01-02 15:04 MST")))
 		}
 	}
-
-	kernelCmd := exec.Command("uname", "-r")
-	kernelOutput, _ := kernelCmd.Output()
-	kernelVersion := strings.TrimSpace(string(kernelOutput))
-
-	loadData, _ := os.ReadFile("/proc/loadavg")
-	loadAvg := "Unknown"
-	if len(loadData) > 0 {
-		parts := strings.Fields(string(loadData))
-		if len(parts) >= 3 {
-			loadAvg = fmt.Sprintf("%s, %s, %s (1m, 5m, 15m)", parts[0], parts[1], parts[2])
+	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
+		if fields := strings.Fields(string(data)); len(fields) >= 3 {
+			line("Load average", fmt.Sprintf("%s, %s, %s (1, 5, 15 minutes)", fields[0], fields[1], fields[2]))
 		}
 	}
+	sessions := len(loginSessions())
+	line("Users", fmt.Sprintf("%d logged in", sessions))
+	line("VPP", vppVersion())
+	line("BIRD", birdVersion())
 
-	vppVersion := "Unknown"
-	vppCmd := exec.Command("vppctl", "show", "version")
-	if vppOutput, err := vppCmd.CombinedOutput(); err == nil {
-		lines := strings.Split(string(vppOutput), "\n")
-		for _, line := range lines {
-			if strings.HasPrefix(line, "vpp ") {
-				parts := strings.Fields(line)
-				if len(parts) >= 2 {
-					vppVersion = parts[1]
-				}
-				break
-			}
-		}
-	}
-
-	birdVersion := "Unknown"
-	birdCmd := exec.Command("ip", "netns", "exec", "dataplane", "birdc", "show", "status")
-	if birdOutput, err := birdCmd.CombinedOutput(); err == nil {
-		lines := strings.Split(string(birdOutput), "\n")
-		for _, line := range lines {
-			if strings.Contains(line, "BIRD") && strings.Contains(line, "ready") {
-				parts := strings.Fields(line)
-				for i, part := range parts {
-					if part == "BIRD" && i+1 < len(parts) {
-						birdVersion = fmt.Sprintf("BIRD %s ready", parts[i+1])
-						break
-					}
-				}
-				break
-			}
-		}
-	}
-
-	fmt.Printf("FloofOS Version:      %s\n", floofVersion)
-	fmt.Printf("Hostname:             %s\n", hostname)
-	fmt.Printf("Uptime:               %s\n", uptimeStr)
-	fmt.Printf("Kernel:               %s\n", kernelVersion)
-	fmt.Printf("Load Average:         %s\n", loadAvg)
-	fmt.Printf("VPP:                  %s\n", vppVersion)
-	fmt.Printf("BIRD:                 %s\n", birdVersion)
-	fmt.Println()
+	fmt.Print(out.String())
 }
 
 func showSystemTime() {
 	var out strings.Builder
-	out.WriteString("\nSystem Time\n\n")
-
-	if dateOutput, err := exec.Command("date", "+%Y-%m-%d %H:%M:%S %Z").Output(); err == nil {
-		out.WriteString(fmt.Sprintf("Current time:  %s", string(dateOutput)))
-	}
+	out.WriteString(fmt.Sprintf("Current time:  %s\n", systemNow().Format("2006-01-02 15:04:05 MST")))
 
 	timezone := "unknown"
 	if tzOutput, err := exec.Command("timedatectl", "show", "-p", "Timezone", "--value").Output(); err == nil && strings.TrimSpace(string(tzOutput)) != "" {
 		timezone = strings.TrimSpace(string(tzOutput))
-	} else if data, err := os.ReadFile("/etc/timezone"); err == nil {
+	} else if data, err := os.ReadFile(timezoneFile); err == nil {
 		timezone = strings.TrimSpace(string(data))
 	}
-	out.WriteString(fmt.Sprintf("Timezone:      %s\n", timezone))
+	out.WriteString(fmt.Sprintf("Time zone:     %s\n", timezone))
 
 	service := detectNTPService()
 	switch {
 	case service == "":
 		out.WriteString("NTP service:   not installed\n")
-		out.WriteString("NTP sync:      disabled\n")
 	case !isServiceActive(service):
 		out.WriteString(fmt.Sprintf("NTP service:   %s (inactive)\n", service))
-		out.WriteString("NTP sync:      disabled\n")
 	default:
 		out.WriteString(fmt.Sprintf("NTP service:   %s (active)\n", service))
 		if isNTPSynchronized() {
@@ -7179,12 +6199,38 @@ func showSystemTime() {
 		}
 	}
 
-	if sources, err := exec.Command("chronyc", "sources").Output(); err == nil && strings.TrimSpace(string(sources)) != "" {
-		out.WriteString("\nNTP sources:\n")
-		out.WriteString(string(sources))
+	var servers []string
+	if data, err := os.ReadFile(chronyConfigPath()); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			switch {
+			case len(fields) >= 2 && fields[0] == "server":
+				servers = append(servers, fields[1])
+			case len(fields) >= 2 && fields[0] == "pool":
+				servers = append(servers, fields[1]+" (pool)")
+			}
+		}
+	}
+	if len(servers) == 0 {
+		out.WriteString("NTP servers:   none, add one with 'set system ntp server <ADDRESS>'\n")
+	} else {
+		out.WriteString("NTP servers:   " + strings.Join(servers, ", ") + "\n")
 	}
 
-	out.WriteString("\n")
+	if sources, err := exec.Command("chronyc", "-n", "sources").Output(); err == nil {
+		lines := strings.Split(strings.TrimRight(string(sources), "\n"), "\n")
+		for index, line := range lines {
+			if !strings.HasPrefix(line, "===") || index == 0 || index+1 >= len(lines) {
+				continue
+			}
+			out.WriteString("NTP sources:\n")
+			for _, row := range append([]string{lines[index-1]}, lines[index+1:]...) {
+				out.WriteString("  " + row + "\n")
+			}
+			break
+		}
+	}
+
 	fmt.Print(out.String())
 }
 
@@ -7205,237 +6251,140 @@ func isNTPSynchronized() bool {
 	return false
 }
 
-func showCommitHistory() {
-	fmt.Println("Commit History (last 50 commits):")
-	fmt.Println()
+func commitUser(rollbackPath string) string {
+	if data, err := os.ReadFile(rollbackPath + ".user"); err == nil && strings.TrimSpace(string(data)) != "" {
+		return strings.TrimSpace(string(data))
+	}
+	return "unknown"
+}
 
-	hasCommits := false
+func showCommitHistory() {
+	var out strings.Builder
 	for i := 0; i < maxRollbacks; i++ {
 		rollbackPath := fmt.Sprintf("%s/%d", rollbackDir, i)
-		if info, err := os.Stat(rollbackPath); err == nil {
-			modTime := info.ModTime().Format("2006-01-02 15:04:05")
-			current := ""
-			if i == 0 {
-				current = " (current)"
-			}
-
-			comment := ""
-			if commentData, err := os.ReadFile(rollbackPath + ".comment"); err == nil && len(commentData) > 0 {
-				comment = fmt.Sprintf(" \"%s\"", strings.TrimSpace(string(commentData)))
-			}
-
-			fmt.Printf("  %-3d %s%s%s\n", i, modTime, current, comment)
-			hasCommits = true
+		info, err := os.Stat(rollbackPath)
+		if err != nil {
+			continue
+		}
+		out.WriteString(fmt.Sprintf("%-3d %s by %s\n", i, info.ModTime().In(systemZone()).Format("2006-01-02 15:04:05 MST"), commitUser(rollbackPath)))
+		if comment, err := os.ReadFile(rollbackPath + ".comment"); err == nil && strings.TrimSpace(string(comment)) != "" {
+			out.WriteString("    " + strings.TrimSpace(string(comment)) + "\n")
 		}
 	}
 
-	if !hasCommits {
-		fmt.Println("  (no commit history)")
+	if out.Len() == 0 {
+		fmt.Println("No commit history")
+		return
 	}
-	fmt.Println()
+	printWithPager(out.String())
+}
+
+var heapPattern = regexp.MustCompile(`total: ([^,\s]+),\s*used: ([^,\s]+)`)
+
+func readCPUTimes() (float64, float64) {
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0
+	}
+	fields := strings.Fields(strings.SplitN(string(data), "\n", 2)[0])
+	var total, idle float64
+	for index := 1; index < len(fields) && index < 8; index++ {
+		value, _ := strconv.ParseFloat(fields[index], 64)
+		total += value
+		if index == 4 {
+			idle = value
+		}
+	}
+	return total, idle
+}
+
+func gibibytes(mebibytes int64) string {
+	return fmt.Sprintf("%.1f GiB", float64(mebibytes)/1024)
 }
 
 func showResource() {
-	fmt.Println()
-	fmt.Println("System Resources")
-	fmt.Println()
-
-	cpuModel := "Unknown"
-	cpuCores := "Unknown"
-	cpuinfoData, err := os.ReadFile("/proc/cpuinfo")
-	if err == nil {
-		lines := strings.Split(string(cpuinfoData), "\n")
-		coreCount := 0
-		for _, line := range lines {
-			if strings.HasPrefix(line, "model name") {
-				parts := strings.Split(line, ":")
-				if len(parts) > 1 {
-					cpuModel = strings.TrimSpace(parts[1])
-				}
-			}
-			if strings.HasPrefix(line, "processor") {
-				coreCount++
-			}
-		}
-		if coreCount > 0 {
-			cpuCores = fmt.Sprintf("%d", coreCount)
-		}
+	var out strings.Builder
+	line := func(label, value string) {
+		out.WriteString(fmt.Sprintf("%-18s %s\n", label+":", value))
 	}
 
-	cpuUsage := "Unknown"
-	statData1, _ := os.ReadFile("/proc/stat")
-	time.Sleep(100 * time.Millisecond)
-	statData2, _ := os.ReadFile("/proc/stat")
-
-	if len(statData1) > 0 && len(statData2) > 0 {
-		lines1 := strings.Split(string(statData1), "\n")
-		lines2 := strings.Split(string(statData2), "\n")
-
-		if len(lines1) > 0 && len(lines2) > 0 {
-			fields1 := strings.Fields(lines1[0])
-			fields2 := strings.Fields(lines2[0])
-
-			if len(fields1) >= 8 && len(fields2) >= 8 {
-				var idle1, idle2, total1, total2 float64
-
-				for i := 1; i < 8; i++ {
-					val1, _ := strconv.ParseFloat(fields1[i], 64)
-					val2, _ := strconv.ParseFloat(fields2[i], 64)
-					total1 += val1
-					total2 += val2
-					if i == 4 {
-						idle1 = val1
-						idle2 = val2
-					}
-				}
-
-				totalDiff := total2 - total1
-				idleDiff := idle2 - idle1
-
-				if totalDiff > 0 {
-					usage := (1 - idleDiff/totalDiff) * 100
-					cpuUsage = fmt.Sprintf("%.1f%%", usage)
+	model, cores := "unknown", 0
+	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		for _, text := range strings.Split(string(data), "\n") {
+			if key, value, found := strings.Cut(text, ":"); found {
+				switch strings.TrimSpace(key) {
+				case "model name":
+					model = strings.TrimSpace(value)
+				case "processor":
+					cores++
 				}
 			}
 		}
 	}
+	line("CPU", fmt.Sprintf("%s, %d %s", model, cores, plural(cores, "core", "cores")))
 
-	fmt.Printf("CPU Model:                %s\n", cpuModel)
-	fmt.Printf("CPU Cores:                %s\n", cpuCores)
-	fmt.Printf("CPU Usage:                %s\n", cpuUsage)
+	total1, idle1 := readCPUTimes()
+	time.Sleep(200 * time.Millisecond)
+	total2, idle2 := readCPUTimes()
+	if total2 > total1 {
+		line("CPU usage", fmt.Sprintf("%.1f%% (VPP workers poll at 100%%)", (1-(idle2-idle1)/(total2-total1))*100))
+	}
 
-	meminfoData, err := os.ReadFile("/proc/meminfo")
-	if err == nil {
-		var memTotal, memAvailable, memFree, memUsed int64
-
-		lines := strings.Split(string(meminfoData), "\n")
-		for _, line := range lines {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
+	memory := map[string]int64{}
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, text := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(text); len(fields) >= 2 {
 				value, _ := strconv.ParseInt(fields[1], 10, 64)
+				memory[strings.TrimSuffix(fields[0], ":")] = value
+			}
+		}
+	}
+	if memory["MemTotal"] > 0 {
+		totalMB, availableMB := memory["MemTotal"]/1024, memory["MemAvailable"]/1024
+		line("Memory", fmt.Sprintf("%s total, %s used, %s available", gibibytes(totalMB), gibibytes(totalMB-availableMB), gibibytes(availableMB)))
+	}
+	if pages := memory["HugePages_Total"]; pages > 0 {
+		pageMB := memory["Hugepagesize"] / 1024
+		used := pages - memory["HugePages_Free"]
+		line("Hugepages", fmt.Sprintf("%d MiB total (%d MiB pages), %d MiB used, %d MiB free", pages*pageMB, pageMB, used*pageMB, memory["HugePages_Free"]*pageMB))
+	}
 
-				switch fields[0] {
-				case "MemTotal:":
-					memTotal = value / 1024
-				case "MemAvailable:":
-					memAvailable = value / 1024
-				case "MemFree:":
-					memFree = value / 1024
+	if output, err := exec.Command("vppctl", "show", "memory", "main-heap").CombinedOutput(); err == nil {
+		if match := heapPattern.FindStringSubmatch(string(output)); match != nil {
+			line("VPP main heap", match[1]+" total, "+match[2]+" used")
+		}
+	}
+
+	if output, err := exec.Command("vppctl", "show", "threads").CombinedOutput(); err == nil {
+		if workers := strings.Count(string(output), "vpp_wk_"); workers > 0 {
+			line("VPP workers", strconv.Itoa(workers))
+		}
+	}
+
+	if output, err := exec.Command("vppctl", "show", "interface").CombinedOutput(); err == nil {
+		up, down := 0, 0
+		for _, text := range strings.Split(string(output), "\n") {
+			if fields := strings.Fields(text); len(fields) >= 3 {
+				switch fields[2] {
+				case "up":
+					up++
+				case "down":
+					down++
 				}
 			}
 		}
-
-		memUsed = memTotal - memAvailable
-
-		hugePagesTotal := 0
-		hugePagesUsed := 0
-		hugePagesSize := 0
-
-		for _, line := range lines {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				value, _ := strconv.Atoi(fields[1])
-
-				switch fields[0] {
-				case "HugePages_Total:":
-					hugePagesTotal = value
-				case "HugePages_Free:":
-					hugeFree := value
-					hugePagesUsed = hugePagesTotal - hugeFree
-				case "Hugepagesize:":
-					hugePagesSize = value / 1024
-				}
-			}
-		}
-
-		fmt.Printf("Total memory:                %dGi\n", memTotal/1024)
-		fmt.Printf("Memory used:                 %dGi\n", memUsed/1024)
-		fmt.Printf("Memory Free:                 %dGi\n", memFree/1024)
-		fmt.Printf("Memory Available:            %dGi\n", memAvailable/1024)
-
-		if hugePagesTotal > 0 {
-			hugeTotalMB := hugePagesTotal * hugePagesSize
-			hugeUsedMB := hugePagesUsed * hugePagesSize
-			hugeFreeMB := hugeTotalMB - hugeUsedMB
-			fmt.Printf("HugePages (2MB):      %dMi total, %dMi used, %dMi free\n",
-				hugeTotalMB, hugeUsedMB, hugeFreeMB)
-		}
+		line("Interfaces", fmt.Sprintf("%d total, %d up, %d down", up+down, up, down))
 	}
 
-	vppMemCmd := exec.Command("vppctl", "show", "memory", "main-heap", "verbose")
-	if vppMemOutput, err := vppMemCmd.CombinedOutput(); err == nil {
-		output := string(vppMemOutput)
-		lines := strings.Split(output, "\n")
-
-		for _, line := range lines {
-			if strings.Contains(line, "total:") {
-				parts := strings.Fields(line)
-				for i, part := range parts {
-					if part == "total:" && i+1 < len(parts) {
-						fmt.Printf("Memory (main heap):   %s allocated", parts[i+1])
-
-						for j := i; j < len(parts)-1; j++ {
-							if parts[j] == "used:" && j+1 < len(parts) {
-								fmt.Printf(", %s used\n", parts[j+1])
-								break
-							}
-						}
-						break
-					}
-				}
-				break
+	if output, err := exec.Command("df", "-h", "/").CombinedOutput(); err == nil {
+		if rows := strings.Split(string(output), "\n"); len(rows) >= 2 {
+			if fields := strings.Fields(rows[1]); len(fields) >= 5 {
+				line("Root filesystem", fmt.Sprintf("%s used of %s (%s)", fields[2], fields[1], fields[4]))
 			}
 		}
 	}
 
-	vppThreadCmd := exec.Command("vppctl", "show", "threads")
-	if vppThreadOutput, err := vppThreadCmd.CombinedOutput(); err == nil {
-		output := string(vppThreadOutput)
-		lines := strings.Split(output, "\n")
-
-		threadCount := 0
-		for _, line := range lines {
-			if strings.Contains(line, "vpp_wk_") {
-				threadCount++
-			}
-		}
-
-		if threadCount > 0 {
-			fmt.Printf("Worker Threads:       %d\n", threadCount)
-		}
-	}
-
-	vppIntCmd := exec.Command("vppctl", "show", "interface")
-	if vppIntOutput, err := vppIntCmd.CombinedOutput(); err == nil {
-		output := string(vppIntOutput)
-		lines := strings.Split(output, "\n")
-
-		upCount := 0
-		downCount := 0
-
-		for _, line := range lines {
-			if strings.Contains(line, " up ") {
-				upCount++
-			} else if strings.Contains(line, " down ") {
-				downCount++
-			}
-		}
-
-		fmt.Printf("Total Interfaces:     %d (%d up, %d down)\n", upCount+downCount, upCount, downCount)
-	}
-
-	dfCmd := exec.Command("df", "-h", "/")
-	if dfOutput, err := dfCmd.CombinedOutput(); err == nil {
-		lines := strings.Split(string(dfOutput), "\n")
-		if len(lines) >= 2 {
-			fields := strings.Fields(lines[1])
-			if len(fields) >= 5 {
-				fmt.Printf("[Disk] Root Filesystem:      %s used / %s total (%s)\n",
-					fields[2], fields[1], fields[4])
-			}
-		}
-	}
-	fmt.Println()
+	fmt.Print(out.String())
 }
 
 func cleanBIRDOutput(output string) string {
@@ -7455,7 +6404,7 @@ func cleanBIRDOutput(output string) string {
 }
 
 func printWithPager(output string) {
-	lines := strings.Split(output, "\n")
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 
 	pageSize := 25
 
@@ -7542,13 +6491,9 @@ func showTracerouteHelp() {
 	fmt.Println("  interface                               Source interface")
 }
 
-func shellAccessAllowed() bool {
-	return promptUsername() == "root"
-}
-
 func executeStartShell() {
 	if !shellAccessAllowed() {
-		fmt.Println("Error: shell access is restricted to the root user")
+		fmt.Println(permissionDenied())
 		auditLogWarn(fmt.Sprintf("Denied shell access for user %s", promptUsername()))
 		return
 	}
@@ -7567,20 +6512,72 @@ func executeStartShell() {
 	fmt.Println()
 }
 
+var lookupHost = net.LookupIP
+
 func executePing(args []string) {
 	if len(args) < 2 {
-		fmt.Println("Error: Missing destination address")
-		fmt.Println("Usage: ping <address> [options]")
+		fmt.Println("error: missing destination")
+		fmt.Println("Usage: ping <address | hostname> [options]")
 		fmt.Println("Type 'ping ?' for help")
 		return
 	}
 
-	executeVPP(args)
+	resolved, ok := resolvePingTarget(args)
+	if !ok {
+		return
+	}
+	executeVPP(resolved)
+}
+
+func resolvePingTarget(args []string) ([]string, bool) {
+	position, family := 1, ""
+	if args[1] == "ipv4" || args[1] == "ipv6" {
+		position, family = 2, args[1]
+	}
+	if position >= len(args) {
+		return args, true
+	}
+
+	target := args[position]
+	if _, err := netip.ParseAddr(target); err == nil {
+		return args, true
+	}
+
+	addresses, err := lookupHost(target)
+	if err != nil {
+		fmt.Printf("error: cannot resolve %s: %v\n", target, err)
+		if len(nameServers()) == 0 {
+			fmt.Println("no name server is configured, add one with 'set system name-server <IP>'")
+		}
+		return nil, false
+	}
+
+	chosen := ""
+	for _, preferIPv4 := range []bool{true, false} {
+		for _, address := range addresses {
+			isIPv4 := address.To4() != nil
+			if family == "ipv4" && !isIPv4 || family == "ipv6" && isIPv4 || family == "" && isIPv4 != preferIPv4 {
+				continue
+			}
+			if chosen == "" {
+				chosen = address.String()
+			}
+		}
+	}
+	if chosen == "" {
+		fmt.Printf("error: %s has no %s address\n", target, family)
+		return nil, false
+	}
+
+	fmt.Printf("PING %s (%s)\n", target, chosen)
+	resolved := append([]string{}, args...)
+	resolved[position] = chosen
+	return resolved, true
 }
 
 func executeTraceroute(args []string) {
 	if len(args) < 2 {
-		fmt.Println("Error: Missing destination address")
+		fmt.Println("error: missing destination address")
 		fmt.Println("Usage: traceroute <address> [asn] [source <ip>] [interface <if>]")
 		fmt.Println("Type 'traceroute ?' for help")
 		return
@@ -7629,8 +6626,10 @@ func executeTraceroute(args []string) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
-	if err != nil {
-		fmt.Printf("Error executing traceroute: %v\n", err)
+	if interruptedByUser(err) {
+		fmt.Println()
+	} else if err != nil {
+		fmt.Printf("error: traceroute failed: %v\n", err)
 	}
 }
 
@@ -7653,7 +6652,7 @@ func loadHostname() {
 
 func handleSystemDeleteCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: delete system <time-zone|logging>")
+		fmt.Println("Usage: delete system <logging|login|name-server|ntp|time-zone>")
 		return
 	}
 
@@ -7668,13 +6667,24 @@ func handleSystemDeleteCommands(args []string) {
 		}
 
 	case "logging":
-		if len(args) > 1 {
-			fmt.Printf("unknown input `%s?'\n", args[1])
-			return
+		if !deleteSystemLogging(args[1:]) {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 		}
-		setLogGlobalEnable()
-		fmt.Println("Audit logging reset to default (enabled)")
-		auditLogInfo("Reset audit logging to default (enabled)")
+
+	case "login":
+		if !deleteSystemLogin(args[1:]) {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
+
+	case "name-server":
+		if !deleteNameServer(args[1:]) {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
+
+	case "ntp":
+		if !deleteNTPServer(args[1:]) {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		}
 
 	default:
 		fmt.Printf("unknown input `%s?'\n", args[0])
@@ -7698,7 +6708,7 @@ func loadUsers() (*UserDatabase, error) {
 }
 
 func saveUsers(db *UserDatabase) error {
-	os.MkdirAll(configDir, 0755)
+	os.MkdirAll(filepath.Dir(usersFile), 0755)
 
 	data, err := json.MarshalIndent(db, "", "  ")
 	if err != nil {
@@ -7708,112 +6718,58 @@ func saveUsers(db *UserDatabase) error {
 	return os.WriteFile(usersFile, data, 0600)
 }
 
-func getCurrentUserInfo() (*User, error) {
-	username := os.Getenv("FLOOFCTL_REAL_USER")
+var (
+	hostsFile       = "/etc/hosts"
+	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+)
 
-	if username == "" {
-		username = loginUsername
+func hostnameProblem(name string) string {
+	if hostnamePattern.MatchString(name) {
+		return ""
 	}
-	if username == "" {
-		username = os.Getenv("SUDO_USER")
-	}
-	if username == "" {
-		username = os.Getenv("USER")
-	}
-	if username == "" {
-		username = os.Getenv("LOGNAME")
-	}
-
-	if username == "" {
-		uid := syscall.Getuid()
-		passwdData, err := os.ReadFile("/etc/passwd")
-		if err == nil {
-			lines := strings.Split(string(passwdData), "\n")
-			for _, line := range lines {
-				fields := strings.Split(line, ":")
-				if len(fields) >= 3 {
-					userUID, _ := strconv.Atoi(fields[2])
-					if userUID == uid {
-						username = fields[0]
-						break
-					}
-				}
-			}
-		}
-	}
-
-	if username == "" {
-		return nil, fmt.Errorf("cannot determine current user")
-	}
-
-	if username == "root" {
-		return &User{
-			Username:  "root",
-			Privilege: PrivilegeAdmin,
-			Created:   "system",
-		}, nil
-	}
-
-	db, err := loadUsers()
-	if err != nil {
-		return nil, err
-	}
-
-	for _, user := range db.Users {
-		if user.Username == username {
-			return &user, nil
-		}
-	}
-
-	return &User{
-		Username:  username,
-		Privilege: PrivilegeViewer,
-		Created:   "unknown",
-	}, nil
+	return fmt.Sprintf("invalid hostname '%s' (1-63 letters, digits and '-', not starting or ending with '-')", name)
 }
 
-func requirePrivilege(required UserPrivilege) bool {
-	if currentUser == nil {
-		return false
+func updateHostsFile(name string) error {
+	data, _ := os.ReadFile(hostsFile)
+	entry := "127.0.1.1\t" + name
+	var lines []string
+	replaced := false
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "127.0.1.1" {
+			if !replaced {
+				lines = append(lines, entry)
+			}
+			replaced = true
+			continue
+		}
+		if line != "" || len(lines) > 0 {
+			lines = append(lines, line)
+		}
 	}
-	return currentUser.Privilege >= required
+	if !replaced {
+		lines = append([]string{entry}, lines...)
+	}
+	return os.WriteFile(hostsFile, []byte(strings.Join(lines, "\n")+"\n"), 0644)
 }
 
 func setHostname(newHostname string) {
-	if newHostname == "" {
-		fmt.Println("Error: Hostname cannot be empty")
+	if problem := hostnameProblem(newHostname); problem != "" {
+		fmt.Println("error: " + problem)
 		return
-	}
-
-	for _, c := range newHostname {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '-' || c == '_') {
-			fmt.Printf("Error: Invalid hostname '%s' (use only alphanumeric, dash, underscore)\n", newHostname)
-			return
-		}
 	}
 
 	fmt.Printf("Setting hostname to '%s'...\n", newHostname)
 
-	cmd := exec.Command("hostnamectl", "set-hostname", newHostname)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
+	if err := exec.Command("hostnamectl", "set-hostname", newHostname).Run(); err != nil {
 		if err := os.WriteFile(hostnameFile, []byte(newHostname+"\n"), 0644); err != nil {
-			fmt.Printf("Error setting hostname: %v\n", err)
+			fmt.Printf("error: cannot set the hostname: %v\n", err)
 			return
 		}
-
-		hostsData, _ := os.ReadFile("/etc/hosts")
-		hostsContent := string(hostsData)
-		if !strings.Contains(hostsContent, newHostname) {
-			hostsLine := fmt.Sprintf("127.0.1.1\t%s\n", newHostname)
-			hostsContent = hostsLine + hostsContent
-			os.WriteFile("/etc/hosts", []byte(hostsContent), 0644)
-		}
-
 		exec.Command("hostname", newHostname).Run()
-	} else if len(output) > 0 {
-		_ = output
+	}
+	if err := updateHostsFile(newHostname); err != nil {
+		fmt.Printf("warning: cannot update %s: %v\n", hostsFile, err)
 	}
 
 	currentHostname = newHostname
@@ -7837,8 +6793,12 @@ var configFiles = []string{
 	"/etc/vpp/dataplane.yaml",
 	routingStatementsFile,
 	ospfConfigFile,
+	firewallStatementsFile,
+	firewallBootFile,
+	"/etc/floofctl/firewall.json",
 	"/etc/floofctl/users.json",
 	"/etc/floofctl/log.conf",
+	syslogHostsFile,
 	"/etc/hostname",
 	"/etc/timezone",
 	"/etc/nftables.d/floofos.nft",
@@ -7851,1661 +6811,131 @@ var configFiles = []string{
 func initBackupSystem() {
 	os.MkdirAll(backupDir, 0755)
 	os.MkdirAll(rollbackDir, 0755)
-	loadTailCommands()
 }
 
-func loadTailCommands() {
-	data, err := os.ReadFile(tailVppFile)
+var keypairNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+
+func wireguardKeypairNames() []string {
+	entries, err := os.ReadDir(wireguardKeyDir)
 	if err != nil {
-		return
+		return nil
 	}
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
-			continue
+	var names []string
+	for _, entry := range entries {
+		if name, found := strings.CutSuffix(entry.Name(), ".private"); found && keypairNamePattern.MatchString(name) {
+			names = append(names, name)
 		}
-		pendingTailCommands[trimmed] = true
 	}
+	sort.Strings(names)
+	return names
 }
 
-func saveTailCommands() error {
-	var commands []string
-	for cmd := range pendingTailCommands {
-		commands = append(commands, cmd)
-	}
-	content := strings.Join(commands, "\n")
-	if len(commands) > 0 {
-		content += "\n"
-	}
-	return os.WriteFile(tailVppFile, []byte(content), 0644)
-}
-
-func addTailCommand(cmd string) {
-	normalized := strings.TrimSpace(cmd)
-	if normalized == "" {
-		return
-	}
-	pendingTailCommands[normalized] = true
-	hasUnsavedChanges = true
-}
-
-func removeTailCommand(pattern string) bool {
-	normalized := strings.TrimSpace(pattern)
-	if normalized == "" {
+func wireguardKeypairExists(name string) bool {
+	if !keypairNamePattern.MatchString(name) {
 		return false
 	}
-	found := false
-	for cmd := range pendingTailCommands {
-		if strings.Contains(cmd, normalized) || cmd == normalized {
-			delete(pendingTailCommands, cmd)
-			found = true
-		}
-	}
-	if found {
-		hasUnsavedChanges = true
-	}
-	return found
-}
-
-func isIpRouteCommand(args []string) bool {
-	if len(args) >= 2 && args[0] == "ip" && args[1] == "route" {
-		return true
-	}
-	return false
-}
-
-func handleIpRouteCommand(args []string) bool {
-	if len(args) < 4 {
-		executeVPP(args)
-		return true
-	}
-	action := args[2]
-	if action == "add" {
-		fmt.Println("Note: this route stays in the VPP FIB only, the router's own traffic will not use it")
-		fmt.Println("      use 'set routing-options static route' to install it through BIRD")
-		executeVPP(args)
-		routeCmd := strings.Join(args, " ")
-		addTailCommand(routeCmd)
-		return true
-	} else if action == "del" {
-		executeVPP(args)
-		destParts := args[3:]
-		var destPrefix string
-		for _, p := range destParts {
-			if strings.Contains(p, "/") || strings.Contains(p, ".") || strings.Contains(p, ":") {
-				destPrefix = p
-				break
-			}
-		}
-		if destPrefix != "" {
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "ip route add") && strings.Contains(cmd, destPrefix) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-		}
-		return true
-	}
-	executeVPP(args)
-	return true
-}
-
-func isMplsCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "mpls" {
-		return true
-	}
-	if len(args) >= 2 && args[0] == "sr" && args[1] == "mpls" {
-		return true
-	}
-	if len(args) >= 3 && args[0] == "set" && args[1] == "interface" && args[2] == "mpls" {
-		return true
-	}
-	return false
-}
-
-func handleMplsCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-	if args[0] == "mpls" {
-		if args[1] == "table" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" && len(args) >= 4 {
-				executeVPP(args)
-				tableId := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "mpls table add") && strings.Contains(cmd, tableId) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				return true
-			}
-		}
-		if args[1] == "local-label" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" && len(args) >= 4 {
-				executeVPP(args)
-				labelValue := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "mpls local-label add") && strings.Contains(cmd, " "+labelValue+" ") {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				return true
-			}
-		}
-		if args[1] == "tunnel" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-	}
-	if args[0] == "sr" && len(args) >= 3 && args[1] == "mpls" {
-		if args[2] == "policy" && len(args) >= 4 {
-			if args[3] == "add" || args[3] == "te" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[3] == "del" && len(args) >= 6 {
-				executeVPP(args)
-				var bsidValue string
-				for i, a := range args {
-					if a == "bsid" && i+1 < len(args) {
-						bsidValue = args[i+1]
-						break
-					}
-				}
-				if bsidValue != "" {
-					for cmd := range pendingTailCommands {
-						if (strings.HasPrefix(cmd, "sr mpls policy add") || strings.HasPrefix(cmd, "sr mpls policy te")) && strings.Contains(cmd, "bsid "+bsidValue) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			} else if args[3] == "mod" {
-				executeVPP(args)
-				var bsidValue string
-				for i, a := range args {
-					if a == "bsid" && i+1 < len(args) {
-						bsidValue = args[i+1]
-						break
-					}
-				}
-				if bsidValue != "" {
-					for cmd := range pendingTailCommands {
-						if strings.HasPrefix(cmd, "sr mpls policy add") && strings.Contains(cmd, "bsid "+bsidValue) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-		if args[2] == "steer" && len(args) >= 4 {
-			if args[3] == "del" && len(args) >= 5 {
-				executeVPP(args)
-				var prefix string
-				for i, a := range args {
-					if a == "l3" && i+1 < len(args) {
-						prefix = args[i+1]
-						break
-					}
-				}
-				if prefix != "" {
-					for cmd := range pendingTailCommands {
-						if strings.HasPrefix(cmd, "sr mpls steer l3") && strings.Contains(cmd, prefix) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			} else if args[3] == "l3" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-	}
-	if args[0] == "set" && len(args) >= 4 && args[1] == "interface" && args[2] == "mpls" {
-		executeVPP(args)
-		ifaceName := args[3]
-		enableDisable := ""
-		if len(args) >= 5 {
-			enableDisable = args[4]
-		}
-		if enableDisable == "enable" {
-			addTailCommand(fullCmd)
-		} else if enableDisable == "disable" {
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "set interface mpls") && strings.Contains(cmd, ifaceName) && strings.Contains(cmd, "enable") {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-		}
-		return true
-	}
-	executeVPP(args)
-	return true
-}
-
-func isSrv6Command(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "sr" && len(args) >= 2 {
-		if args[1] == "localsid" || args[1] == "policy" || args[1] == "steer" || args[1] == "pt" {
-			return true
-		}
-	}
-	if args[0] == "set" && len(args) >= 3 && args[1] == "sr" {
-		return true
-	}
-	return false
-}
-
-func handleSrv6Command(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-	if args[0] == "sr" {
-		if args[1] == "localsid" {
-			if len(args) >= 3 && args[2] == "del" {
-				executeVPP(args)
-				var localsidAddr string
-				for i, a := range args {
-					if a == "address" && i+1 < len(args) {
-						localsidAddr = args[i+1]
-						break
-					}
-				}
-				if localsidAddr != "" {
-					for cmd := range pendingTailCommands {
-						if strings.HasPrefix(cmd, "sr localsid address") && strings.Contains(cmd, localsidAddr) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			} else if len(args) >= 3 && args[2] == "address" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-		if args[1] == "policy" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" {
-				executeVPP(args)
-				var bsidValue, indexValue string
-				for i, a := range args {
-					if a == "bsid" && i+1 < len(args) {
-						bsidValue = args[i+1]
-					}
-					if a == "index" && i+1 < len(args) {
-						indexValue = args[i+1]
-					}
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "sr policy add") {
-						if bsidValue != "" && strings.Contains(cmd, "bsid "+bsidValue) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-						if indexValue != "" && strings.Contains(cmd, "index "+indexValue) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			} else if args[2] == "mod" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-		if args[1] == "steer" && len(args) >= 3 {
-			if args[2] == "del" {
-				executeVPP(args)
-				var prefix, iface string
-				for i, a := range args {
-					if a == "l3" && i+1 < len(args) {
-						prefix = args[i+1]
-					}
-					if a == "l2" && i+1 < len(args) {
-						iface = args[i+1]
-					}
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "sr steer l3") && prefix != "" && strings.Contains(cmd, prefix) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-					if strings.HasPrefix(cmd, "sr steer l2") && iface != "" && strings.Contains(cmd, iface) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				return true
-			} else if args[2] == "l3" || args[2] == "l2" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-		if args[1] == "pt" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" && len(args) >= 5 {
-				executeVPP(args)
-				var ifaceName string
-				for i, a := range args {
-					if a == "iface" && i+1 < len(args) {
-						ifaceName = args[i+1]
-						break
-					}
-				}
-				if ifaceName != "" {
-					for cmd := range pendingTailCommands {
-						if strings.HasPrefix(cmd, "sr pt add") && strings.Contains(cmd, ifaceName) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			}
-		}
-	}
-	if args[0] == "set" && len(args) >= 3 && args[1] == "sr" {
-		executeVPP(args)
-		addTailCommand(fullCmd)
-		return true
-	}
-	executeVPP(args)
-	return true
-}
-
-func isWireguardCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "wireguard" {
-		return true
-	}
-	if args[0] == "set" && len(args) >= 3 && args[1] == "wireguard" {
-		return true
-	}
-	return false
-}
-
-func handleWireguardCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-	if args[0] == "wireguard" {
-		if args[1] == "create" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		} else if args[1] == "delete" && len(args) >= 3 {
-			executeVPP(args)
-			ifaceName := args[2]
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "wireguard create") && strings.Contains(cmd, ifaceName) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-			return true
-		} else if args[1] == "peer" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "remove" && len(args) >= 4 {
-				executeVPP(args)
-				peerIndex := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "wireguard peer add") {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-						_ = peerIndex
-					}
-				}
-				return true
-			}
-		}
-	}
-	if args[0] == "set" && len(args) >= 3 && args[1] == "wireguard" {
-		executeVPP(args)
-		addTailCommand(fullCmd)
-		return true
-	}
-	executeVPP(args)
-	return true
-}
-
-func isGreCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "create" && len(args) >= 2 && args[1] == "gre" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "gre" {
-		return true
-	}
-	return false
-}
-
-func isIpsecCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "ipsec" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "ipsec" {
-		return true
-	}
-	if args[0] == "clear" && len(args) >= 2 && args[1] == "ipsec" {
-		return true
-	}
-	if args[0] == "set" && len(args) >= 2 {
-		if args[1] == "ipsec" {
-			return true
-		}
-		if len(args) >= 3 && args[1] == "interface" && args[2] == "ipsec" {
-			return true
-		}
-	}
-	return false
-}
-
-func isIpipCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "create" && len(args) >= 2 {
-		if args[1] == "ipip" || args[1] == "6rd" {
-			return true
-		}
-	}
-	if args[0] == "delete" && len(args) >= 2 {
-		if args[1] == "ipip" || args[1] == "6rd" {
-			return true
-		}
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "ipip" {
-		return true
-	}
-	return false
-}
-
-func isIkev2Command(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "ikev2" {
-		return true
-	}
-	if args[0] == "set" && len(args) >= 2 && args[1] == "ikev2" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "ikev2" {
-		return true
-	}
-	return false
-}
-
-func isL3xcCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "l3xc" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "l3xc" {
-		return true
-	}
-	return false
-}
-
-func handleL3xcCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "l3xc" {
-		if len(args) >= 2 && args[1] == "add" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		} else if len(args) >= 2 && args[1] == "del" {
-			executeVPP(args)
-			var ifaceName string
-			if len(args) >= 3 {
-				ifaceName = args[2]
-			}
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "l3xc add") && strings.Contains(cmd, ifaceName) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-			return true
-		}
-	}
-
-	if args[0] == "show" && args[1] == "l3xc" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func isL2Command(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "bvi" {
-		return true
-	}
-	if args[0] == "l2fib" {
-		return true
-	}
-	if args[0] == "l2" && len(args) >= 2 && args[1] == "rewrite" {
-		return true
-	}
-	if args[0] == "set" && len(args) >= 3 {
-		if args[1] == "interface" && args[2] == "l2" {
-			return true
-		}
-		if args[1] == "bridge-domain" {
-			if len(args) >= 4 && args[3] == "arp" {
-				return true
-			}
-		}
-		if args[1] == "l2fib" {
-			return true
-		}
-	}
-	if args[0] == "clear" && len(args) >= 2 && args[1] == "l2fib" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 {
-		if args[1] == "l2fib" || args[1] == "l2patch" || args[1] == "l2xcrw" || args[1] == "mode" {
-			return true
-		}
-		if args[1] == "l2" && len(args) >= 3 && args[2] == "rewrite" {
-			return true
-		}
-	}
-	return false
-}
-
-func isQosCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "qos" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "qos" {
-		return true
-	}
-	return false
-}
-
-func handleQosCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "qos" {
-		if args[1] == "egress" && len(args) >= 3 && args[2] == "map" {
-			hasDelete := false
-			for _, arg := range args {
-				if arg == "delete" {
-					hasDelete = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasDelete {
-				var mapId string
-				for i, arg := range args {
-					if arg == "id" && i+1 < len(args) {
-						mapId = args[i+1]
-						break
-					}
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "qos egress map") && strings.Contains(cmd, "id "+mapId) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-
-		if args[1] == "mark" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-
-		if args[1] == "record" {
-			hasDisable := false
-			for _, arg := range args {
-				if arg == "disable" {
-					hasDisable = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasDisable {
-				var ifaceName string
-				if len(args) >= 4 {
-					ifaceName = args[3]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "qos record") && strings.Contains(cmd, ifaceName) && !strings.Contains(cmd, "disable") {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-
-		if args[1] == "store" {
-			hasDisable := false
-			for _, arg := range args {
-				if arg == "disable" {
-					hasDisable = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasDisable {
-				var ifaceName string
-				if len(args) >= 4 {
-					ifaceName = args[3]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "qos store") && strings.Contains(cmd, ifaceName) && !strings.Contains(cmd, "disable") {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-	}
-
-	if args[0] == "show" && args[1] == "qos" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func isPolicerCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] == "policer" {
-		return true
-	}
-	if args[0] == "configure" && len(args) >= 2 && args[1] == "policer" {
-		return true
-	}
-	if args[0] == "show" && len(args) >= 2 && args[1] == "policer" {
-		return true
-	}
-	return false
-}
-
-func handlePolicerCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "policer" {
-		if args[1] == "add" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-
-		if args[1] == "del" {
-			executeVPP(args)
-			var policerName, policerIndex string
-			for i, arg := range args {
-				if arg == "name" && i+1 < len(args) {
-					policerName = args[i+1]
-				}
-				if arg == "index" && i+1 < len(args) {
-					policerIndex = args[i+1]
-				}
-			}
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "policer add") {
-					if policerName != "" && strings.Contains(cmd, "name "+policerName) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				if strings.HasPrefix(cmd, "configure policer") || strings.HasPrefix(cmd, "policer bind") ||
-					strings.HasPrefix(cmd, "policer input") || strings.HasPrefix(cmd, "policer output") {
-					if policerName != "" && strings.Contains(cmd, policerName) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-					if policerIndex != "" && strings.Contains(cmd, "index "+policerIndex) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			}
-			return true
-		}
-
-		if args[1] == "bind" {
-			hasUnbind := false
-			for _, arg := range args {
-				if arg == "unbind" {
-					hasUnbind = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasUnbind {
-				var policerName string
-				for i, arg := range args {
-					if arg == "name" && i+1 < len(args) {
-						policerName = args[i+1]
-						break
-					}
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "policer bind") && strings.Contains(cmd, policerName) && !strings.Contains(cmd, "unbind") {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-
-		if args[1] == "input" {
-			hasUnapply := false
-			for _, arg := range args {
-				if arg == "unapply" {
-					hasUnapply = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasUnapply {
-				var policerName, ifaceName string
-				for i, arg := range args {
-					if arg == "name" && i+1 < len(args) {
-						policerName = args[i+1]
-					}
-				}
-				if len(args) >= 3 {
-					ifaceName = args[len(args)-1]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "policer input") && !strings.Contains(cmd, "unapply") {
-						if (policerName != "" && strings.Contains(cmd, policerName)) || strings.Contains(cmd, ifaceName) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-
-		if args[1] == "output" {
-			hasUnapply := false
-			for _, arg := range args {
-				if arg == "unapply" {
-					hasUnapply = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasUnapply {
-				var policerName, ifaceName string
-				for i, arg := range args {
-					if arg == "name" && i+1 < len(args) {
-						policerName = args[i+1]
-					}
-				}
-				if len(args) >= 3 {
-					ifaceName = args[len(args)-1]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "policer output") && !strings.Contains(cmd, "unapply") {
-						if (policerName != "" && strings.Contains(cmd, policerName)) || strings.Contains(cmd, ifaceName) {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-
-		if args[1] == "reset" {
-			executeVPP(args)
-			return true
-		}
-	}
-
-	if args[0] == "configure" && args[1] == "policer" {
-		executeVPP(args)
-		addTailCommand(fullCmd)
-		return true
-	}
-
-	if args[0] == "show" && args[1] == "policer" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func handleL2Command(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "bvi" {
-		if args[1] == "create" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		} else if args[1] == "delete" && len(args) >= 3 {
-			executeVPP(args)
-			ifaceName := args[2]
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "bvi create") {
-					if strings.Contains(cmd, "instance") {
-						parts := strings.Fields(cmd)
-						for i, p := range parts {
-							if p == "instance" && i+1 < len(parts) {
-								if strings.Contains(ifaceName, parts[i+1]) {
-									delete(pendingTailCommands, cmd)
-									hasUnsavedChanges = true
-								}
-							}
-						}
-					}
-				}
-			}
-			return true
-		}
-	}
-
-	if args[0] == "l2fib" {
-		if args[1] == "add" {
-			executeVPP(args)
-			hasStatic := false
-			for _, arg := range args {
-				if arg == "static" {
-					hasStatic = true
-					break
-				}
-			}
-			if hasStatic {
-				addTailCommand(fullCmd)
-			}
-			return true
-		} else if args[1] == "del" && len(args) >= 4 {
-			executeVPP(args)
-			mac := args[2]
-			bdId := args[3]
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "l2fib add") && strings.Contains(cmd, mac) && strings.Contains(cmd, bdId) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-			return true
-		}
-	}
-
-	if args[0] == "l2" && args[1] == "rewrite" && len(args) >= 3 && args[2] == "entry" {
-		hasDel := false
-		for _, arg := range args {
-			if arg == "del" {
-				hasDel = true
-				break
-			}
-		}
-		executeVPP(args)
-		if hasDel {
-			var index string
-			for i, arg := range args {
-				if arg == "index" && i+1 < len(args) {
-					index = args[i+1]
-					break
-				}
-			}
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "l2 rewrite entry") && strings.Contains(cmd, "index "+index) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-		} else {
-			addTailCommand(fullCmd)
-		}
-		return true
-	}
-
-	if args[0] == "set" && args[1] == "interface" && args[2] == "l2" {
-		if len(args) >= 4 && args[3] == "xconnect" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-		if len(args) >= 4 && args[3] == "xcrw" {
-			hasDel := false
-			for _, arg := range args {
-				if arg == "del" {
-					hasDel = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasDel {
-				var ifaceName string
-				if len(args) >= 5 {
-					ifaceName = args[4]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "set interface l2 xcrw") && strings.Contains(cmd, ifaceName) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-		if len(args) >= 4 && args[3] == "rewrite" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-		if len(args) >= 4 && args[3] == "tag-rewrite" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-		if len(args) >= 4 && args[3] == "pbb-tag-rewrite" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-	}
-
-	if args[0] == "set" && args[1] == "bridge-domain" && len(args) >= 4 && args[3] == "arp" {
-		if len(args) >= 5 && args[4] == "entry" {
-			hasDel := false
-			hasDelAll := false
-			for _, arg := range args {
-				if arg == "del" {
-					hasDel = true
-				}
-				if arg == "del-all" {
-					hasDelAll = true
-				}
-			}
-			executeVPP(args)
-			if hasDelAll {
-				bdId := args[2]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "set bridge-domain arp entry") && strings.Contains(cmd, bdId) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else if hasDel {
-				bdId := args[2]
-				var ipAddr string
-				if len(args) >= 6 {
-					ipAddr = args[5]
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "set bridge-domain arp entry") && strings.Contains(cmd, bdId) && strings.Contains(cmd, ipAddr) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-	}
-
-	if args[0] == "set" && args[1] == "l2fib" && len(args) >= 3 && args[2] == "scan-delay" {
-		executeVPP(args)
-		for cmd := range pendingTailCommands {
-			if strings.HasPrefix(cmd, "set l2fib scan-delay") {
-				delete(pendingTailCommands, cmd)
-			}
-		}
-		addTailCommand(fullCmd)
-		return true
-	}
-
-	if args[0] == "clear" && args[1] == "l2fib" {
-		executeVPP(args)
-		return true
-	}
-
-	if args[0] == "show" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func handleIkev2Command(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "ikev2" {
-		if args[1] == "profile" && len(args) >= 3 {
-			if args[2] == "add" && len(args) >= 4 {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" && len(args) >= 4 {
-				executeVPP(args)
-				profileId := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ikev2 profile") && strings.Contains(cmd, profileId) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				return true
-			} else if args[2] == "set" && len(args) >= 4 {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-
-		if args[1] == "set" && len(args) >= 3 {
-			if args[2] == "liveness" {
-				executeVPP(args)
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ikev2 set liveness") {
-						delete(pendingTailCommands, cmd)
-					}
-				}
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "logging" && len(args) >= 4 && args[3] == "level" {
-				executeVPP(args)
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ikev2 set logging level") {
-						delete(pendingTailCommands, cmd)
-					}
-				}
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "sleep" && len(args) >= 4 && args[3] == "interval" {
-				executeVPP(args)
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ikev2 set sleep interval") {
-						delete(pendingTailCommands, cmd)
-					}
-				}
-				addTailCommand(fullCmd)
-				return true
-			}
-		}
-
-		if args[1] == "dpd" && len(args) >= 3 && args[2] == "disable" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-
-		if args[1] == "initiate" {
-			executeVPP(args)
-			return true
-		}
-	}
-
-	if args[0] == "set" && args[1] == "ikev2" && len(args) >= 4 && args[2] == "local" && args[3] == "key" {
-		executeVPP(args)
-		for cmd := range pendingTailCommands {
-			if strings.HasPrefix(cmd, "set ikev2 local key") {
-				delete(pendingTailCommands, cmd)
-			}
-		}
-		addTailCommand(fullCmd)
-		return true
-	}
-
-	if args[0] == "show" && args[1] == "ikev2" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func handleIpipCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "create" && args[1] == "ipip" && len(args) >= 3 && args[2] == "tunnel" {
-		executeVPP(args)
-		addTailCommand(fullCmd)
-		return true
-	}
-
-	if args[0] == "create" && args[1] == "6rd" && len(args) >= 3 && args[2] == "tunnel" {
-		executeVPP(args)
-		addTailCommand(fullCmd)
-		return true
-	}
-
-	if args[0] == "delete" && args[1] == "ipip" && len(args) >= 3 && args[2] == "tunnel" {
-		executeVPP(args)
-		var swIfIndex string
-		for i, arg := range args {
-			if arg == "sw_if_index" && i+1 < len(args) {
-				swIfIndex = args[i+1]
-				break
-			}
-		}
-		for cmd := range pendingTailCommands {
-			if strings.HasPrefix(cmd, "create ipip tunnel") {
-				if swIfIndex != "" && strings.Contains(cmd, swIfIndex) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-		}
-		return true
-	}
-
-	if args[0] == "delete" && args[1] == "6rd" && len(args) >= 3 && args[2] == "tunnel" {
-		executeVPP(args)
-		var swIfIndex string
-		for i, arg := range args {
-			if arg == "sw_if_index" && i+1 < len(args) {
-				swIfIndex = args[i+1]
-				break
-			}
-		}
-		for cmd := range pendingTailCommands {
-			if strings.HasPrefix(cmd, "create 6rd tunnel") {
-				if swIfIndex != "" && strings.Contains(cmd, swIfIndex) {
-					delete(pendingTailCommands, cmd)
-					hasUnsavedChanges = true
-				}
-			}
-		}
-		return true
-	}
-
-	if args[0] == "show" && args[1] == "ipip" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func handleIpsecCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-
-	if args[0] == "ipsec" {
-		if args[1] == "itf" && len(args) >= 3 {
-			if args[2] == "create" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "delete" && len(args) >= 4 {
-				executeVPP(args)
-				ifaceName := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ipsec itf create") {
-						if strings.Contains(cmd, "instance") {
-							parts := strings.Fields(cmd)
-							for i, p := range parts {
-								if p == "instance" && i+1 < len(parts) {
-									if strings.Contains(ifaceName, parts[i+1]) {
-										delete(pendingTailCommands, cmd)
-										hasUnsavedChanges = true
-									}
-								}
-							}
-						}
-					}
-				}
-				return true
-			}
-		}
-
-		if args[1] == "sa" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" {
-				executeVPP(args)
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ipsec sa add") {
-						for i, arg := range args {
-							if i >= 3 {
-								if strings.Contains(cmd, arg) {
-									delete(pendingTailCommands, cmd)
-									hasUnsavedChanges = true
-									break
-								}
-							}
-						}
-					}
-				}
-				return true
-			} else if args[2] == "bind" || args[2] == "unbind" {
-				executeVPP(args)
-				if args[2] == "bind" {
-					addTailCommand(fullCmd)
-				} else {
-					for cmd := range pendingTailCommands {
-						if strings.HasPrefix(cmd, "ipsec sa bind") {
-							if len(args) >= 4 && strings.Contains(cmd, args[3]) {
-								delete(pendingTailCommands, cmd)
-								hasUnsavedChanges = true
-							}
-						}
-					}
-				}
-				return true
-			}
-		}
-
-		if args[1] == "spd" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" && len(args) >= 4 {
-				executeVPP(args)
-				spdId := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ipsec spd add") && strings.Contains(cmd, spdId) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-				return true
-			}
-		}
-
-		if args[1] == "policy" && len(args) >= 3 {
-			if args[2] == "add" {
-				executeVPP(args)
-				addTailCommand(fullCmd)
-				return true
-			} else if args[2] == "del" {
-				executeVPP(args)
-				var spdId, priority string
-				for i, arg := range args {
-					if arg == "spd" && i+1 < len(args) {
-						spdId = args[i+1]
-					}
-					if arg == "priority" && i+1 < len(args) {
-						priority = args[i+1]
-					}
-				}
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ipsec policy add") {
-						matchSpd := spdId == "" || strings.Contains(cmd, "spd "+spdId)
-						matchPri := priority == "" || strings.Contains(cmd, "priority "+priority)
-						if matchSpd && matchPri {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-				return true
-			}
-		}
-
-		if args[1] == "tunnel" && len(args) >= 3 && args[2] == "protect" {
-			hasAdd := false
-			hasDel := false
-			for _, arg := range args {
-				if arg == "add" {
-					hasAdd = true
-				}
-				if arg == "del" {
-					hasDel = true
-				}
-			}
-			executeVPP(args)
-			if hasAdd {
-				addTailCommand(fullCmd)
-			} else if hasDel && len(args) >= 4 {
-				ifaceName := args[3]
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "ipsec tunnel protect") && strings.Contains(cmd, ifaceName) {
-						delete(pendingTailCommands, cmd)
-						hasUnsavedChanges = true
-					}
-				}
-			}
-			return true
-		}
-
-		if args[1] == "select" && len(args) >= 3 && args[2] == "backend" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-	}
-
-	if args[0] == "set" {
-		if args[1] == "interface" && len(args) >= 4 && args[2] == "ipsec" && args[3] == "spd" {
-			executeVPP(args)
-			addTailCommand(fullCmd)
-			return true
-		}
-		if args[1] == "ipsec" && len(args) >= 4 && args[2] == "async" && args[3] == "mode" {
-			executeVPP(args)
-			for cmd := range pendingTailCommands {
-				if strings.HasPrefix(cmd, "set ipsec async mode") {
-					delete(pendingTailCommands, cmd)
-				}
-			}
-			addTailCommand(fullCmd)
-			return true
-		}
-	}
-
-	if args[0] == "show" && args[1] == "ipsec" {
-		executeVPP(args)
-		return true
-	}
-
-	if args[0] == "clear" && args[1] == "ipsec" {
-		executeVPP(args)
-		return true
-	}
-
-	executeVPP(args)
-	return true
-}
-
-func handleGreCommand(args []string) bool {
-	if len(args) < 2 {
-		executeVPP(args)
-		return true
-	}
-	fullCmd := strings.Join(args, " ")
-	if args[0] == "create" && args[1] == "gre" {
-		if len(args) >= 3 && args[2] == "tunnel" {
-			hasDel := false
-			for _, arg := range args {
-				if arg == "del" {
-					hasDel = true
-					break
-				}
-			}
-			executeVPP(args)
-			if hasDel {
-				for cmd := range pendingTailCommands {
-					if strings.HasPrefix(cmd, "create gre tunnel") {
-						srcMatch := false
-						dstMatch := false
-						for i, arg := range args {
-							if arg == "src" && i+1 < len(args) {
-								if strings.Contains(cmd, "src "+args[i+1]) {
-									srcMatch = true
-								}
-							}
-							if arg == "dst" && i+1 < len(args) {
-								if strings.Contains(cmd, "dst "+args[i+1]) {
-									dstMatch = true
-								}
-							}
-						}
-						if srcMatch && dstMatch {
-							delete(pendingTailCommands, cmd)
-							hasUnsavedChanges = true
-						}
-					}
-				}
-			} else {
-				addTailCommand(fullCmd)
-			}
-			return true
-		}
-	}
-	if args[0] == "show" && args[1] == "gre" {
-		executeVPP(args)
-		return true
-	}
-	executeVPP(args)
-	return true
+	_, err := os.Stat(filepath.Join(wireguardKeyDir, name+".private"))
+	return err == nil
 }
 
 func createWireguardKeypair(name string) {
-	os.MkdirAll(wireguardKeyDir, 0700)
 	if name == "" {
-		for i := 1; ; i++ {
-			candidateName := fmt.Sprintf("wg-key-%d", i)
-			privateFile := filepath.Join(wireguardKeyDir, candidateName+".private")
-			if _, err := os.Stat(privateFile); os.IsNotExist(err) {
-				name = candidateName
+		for index := 1; ; index++ {
+			name = fmt.Sprintf("wg-key-%d", index)
+			if !wireguardKeypairExists(name) {
 				break
 			}
 		}
 	}
+	if !keypairNamePattern.MatchString(name) {
+		fmt.Printf("error: invalid keypair name '%s' (1-64 letters, digits, '.', '_' or '-', starting with a letter or digit)\n", name)
+		return
+	}
+	if wireguardKeypairExists(name) {
+		fmt.Printf("error: keypair '%s' already exists\n", name)
+		return
+	}
+	if err := os.MkdirAll(wireguardKeyDir, 0700); err != nil {
+		fmt.Printf("error: cannot create %s: %v\n", wireguardKeyDir, err)
+		return
+	}
+
+	privateKey, err := exec.Command("wg", "genkey").Output()
+	if err != nil {
+		fmt.Printf("error: wg genkey failed: %v\n", err)
+		return
+	}
+	privateKeyText := strings.TrimSpace(string(privateKey))
+	publicCommand := exec.Command("wg", "pubkey")
+	publicCommand.Stdin = strings.NewReader(privateKeyText)
+	publicKey, err := publicCommand.Output()
+	if err != nil {
+		fmt.Printf("error: wg pubkey failed: %v\n", err)
+		return
+	}
+	publicKeyText := strings.TrimSpace(string(publicKey))
+
 	privateFile := filepath.Join(wireguardKeyDir, name+".private")
-	publicFile := filepath.Join(wireguardKeyDir, name+".public")
-	if _, err := os.Stat(privateFile); err == nil {
-		fmt.Printf("Error: Keypair '%s' already exists\n", name)
+	if err := os.WriteFile(privateFile, []byte(privateKeyText+"\n"), 0600); err != nil {
+		fmt.Printf("error: cannot save the private key: %v\n", err)
 		return
 	}
-	genKeyCmd := exec.Command("wg", "genkey")
-	privateKey, err := genKeyCmd.Output()
-	if err != nil {
-		fmt.Printf("Error generating private key: %v\n", err)
-		fmt.Println("Make sure wireguard-tools is installed")
+	if err := os.WriteFile(filepath.Join(wireguardKeyDir, name+".public"), []byte(publicKeyText+"\n"), 0644); err != nil {
+		os.Remove(privateFile)
+		fmt.Printf("error: cannot save the public key: %v\n", err)
 		return
 	}
-	privateKeyStr := strings.TrimSpace(string(privateKey))
-	pubKeyCmd := exec.Command("wg", "pubkey")
-	pubKeyCmd.Stdin = strings.NewReader(privateKeyStr)
-	publicKey, err := pubKeyCmd.Output()
-	if err != nil {
-		fmt.Printf("Error generating public key: %v\n", err)
-		return
+
+	auditLogInfo(fmt.Sprintf("WireGuard keypair %s generated", name))
+	fmt.Printf("WireGuard keypair '%s' generated\n", name)
+	fmt.Printf("  Public key:  %s\n", publicKeyText)
+	fmt.Printf("  Private key: %s\n", privateKeyText)
+	fmt.Printf("Use it with: wireguard create listen-port <PORT> private-key %s src <IP>\n", privateKeyText)
+}
+
+func printWireguardKeypair(name string) {
+	privateKey, _ := os.ReadFile(filepath.Join(wireguardKeyDir, name+".private"))
+	publicKey, _ := os.ReadFile(filepath.Join(wireguardKeyDir, name+".public"))
+	private := strings.TrimSpace(string(privateKey))
+	if !isSuperUser() {
+		private = "(hidden, super-user only)"
 	}
-	publicKeyStr := strings.TrimSpace(string(publicKey))
-	if err := os.WriteFile(privateFile, []byte(privateKeyStr+"\n"), 0600); err != nil {
-		fmt.Printf("Error saving private key: %v\n", err)
-		return
-	}
-	if err := os.WriteFile(publicFile, []byte(publicKeyStr+"\n"), 0644); err != nil {
-		fmt.Printf("Error saving public key: %v\n", err)
-		return
-	}
-	fmt.Printf("WireGuard keypair '%s' generated successfully\n", name)
-	fmt.Printf("  Private key: %s\n", privateKeyStr)
-	fmt.Printf("  Public key:  %s\n", publicKeyStr)
-	fmt.Println()
-	fmt.Printf("Keys saved to:\n")
-	fmt.Printf("  %s\n", privateFile)
-	fmt.Printf("  %s\n", publicFile)
-	hasUnsavedChanges = true
+	fmt.Printf("Keypair: %s\n", name)
+	fmt.Printf("  Public key:  %s\n", strings.TrimSpace(string(publicKey)))
+	fmt.Printf("  Private key: %s\n", private)
 }
 
 func showWireguardKeypairs() {
-	entries, err := os.ReadDir(wireguardKeyDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			fmt.Println("No WireGuard keypairs found")
-			return
-		}
-		fmt.Printf("Error reading keypairs: %v\n", err)
+	names := wireguardKeypairNames()
+	if len(names) == 0 {
+		fmt.Println("No WireGuard keypairs, create one with 'create wireguard keypair'")
 		return
 	}
-	keypairs := make(map[string]bool)
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".private") {
-			name := strings.TrimSuffix(entry.Name(), ".private")
-			keypairs[name] = true
+	for index, name := range names {
+		if index > 0 {
+			fmt.Println()
 		}
+		printWireguardKeypair(name)
 	}
-	if len(keypairs) == 0 {
-		fmt.Println("No WireGuard keypairs found")
-		return
-	}
-	fmt.Println("WireGuard Keypairs:")
-	fmt.Println("-------------------")
-	for name := range keypairs {
-		privateFile := filepath.Join(wireguardKeyDir, name+".private")
-		publicFile := filepath.Join(wireguardKeyDir, name+".public")
-		privateKey := ""
-		publicKey := ""
-		if data, err := os.ReadFile(privateFile); err == nil {
-			privateKey = strings.TrimSpace(string(data))
-		}
-		if data, err := os.ReadFile(publicFile); err == nil {
-			publicKey = strings.TrimSpace(string(data))
-		}
-		fmt.Printf("\nName: %s\n", name)
-		fmt.Printf("  Private key: %s\n", privateKey)
-		fmt.Printf("  Public key:  %s\n", publicKey)
-	}
-	fmt.Println()
 }
 
 func showWireguardKeypair(name string) {
-	privateFile := filepath.Join(wireguardKeyDir, name+".private")
-	publicFile := filepath.Join(wireguardKeyDir, name+".public")
-	if _, err := os.Stat(privateFile); os.IsNotExist(err) {
-		fmt.Printf("Error: Keypair '%s' not found\n", name)
+	if !wireguardKeypairExists(name) {
+		fmt.Printf("error: keypair '%s' not found\n", name)
 		return
 	}
-	privateKey := ""
-	publicKey := ""
-	if data, err := os.ReadFile(privateFile); err == nil {
-		privateKey = strings.TrimSpace(string(data))
-	}
-	if data, err := os.ReadFile(publicFile); err == nil {
-		publicKey = strings.TrimSpace(string(data))
-	}
-	fmt.Printf("WireGuard Keypair: %s\n", name)
-	fmt.Printf("  Private key: %s\n", privateKey)
-	fmt.Printf("  Public key:  %s\n", publicKey)
+	printWireguardKeypair(name)
 }
 
 func deleteWireguardKeypair(name string) {
-	privateFile := filepath.Join(wireguardKeyDir, name+".private")
-	publicFile := filepath.Join(wireguardKeyDir, name+".public")
-	if _, err := os.Stat(privateFile); os.IsNotExist(err) {
-		fmt.Printf("Error: Keypair '%s' not found\n", name)
+	if !wireguardKeypairExists(name) {
+		fmt.Printf("error: keypair '%s' not found\n", name)
 		return
 	}
-	os.Remove(privateFile)
-	os.Remove(publicFile)
+	os.Remove(filepath.Join(wireguardKeyDir, name+".private"))
+	os.Remove(filepath.Join(wireguardKeyDir, name+".public"))
+	auditLogInfo(fmt.Sprintf("WireGuard keypair %s deleted", name))
 	fmt.Printf("WireGuard keypair '%s' deleted\n", name)
-	hasUnsavedChanges = true
 }
 
 func createAutoBackup(comment string) {
@@ -9517,14 +6947,20 @@ func createAutoBackup(comment string) {
 
 		os.RemoveAll(newPath)
 
+		for _, suffix := range []string{".comment", ".user"} {
+			os.Remove(newPath + suffix)
+		}
+
 		if _, err := os.Stat(oldPath); err == nil {
 			os.Rename(oldPath, newPath)
 			os.Rename(oldPath+".comment", newPath+".comment")
+			os.Rename(oldPath+".user", newPath+".user")
 		}
 	}
 
 	rollback0 := fmt.Sprintf("%s/0", rollbackDir)
 	os.MkdirAll(rollback0, 0755)
+	os.WriteFile(rollback0+".user", []byte(eventUser()), 0644)
 
 	for _, file := range configFiles {
 		data, err := os.ReadFile(file)
@@ -9543,7 +6979,7 @@ func backupExport(name string, exportPath string) {
 	initBackupSystem()
 
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
-		fmt.Println("Error: Invalid backup name")
+		fmt.Println("error: invalid backup name")
 		return
 	}
 
@@ -9552,13 +6988,15 @@ func backupExport(name string, exportPath string) {
 	tarFile := fmt.Sprintf("%s/%s.tar.gz", exportPath, name)
 
 	if _, err := os.Stat(tarFile); err == nil {
-		fmt.Printf("Error: Backup '%s' already exists at %s\n", name, tarFile)
+		fmt.Printf("error: backup '%s' already exists at %s\n", name, tarFile)
 		return
 	}
 
-	tempDir := fmt.Sprintf("/tmp/floofos-backup-%s", name)
-	os.RemoveAll(tempDir)
-	os.MkdirAll(tempDir, 0755)
+	tempDir, err := os.MkdirTemp("", "floofos-backup-")
+	if err != nil {
+		fmt.Printf("error: cannot create a temporary directory: %v\n", err)
+		return
+	}
 	defer os.RemoveAll(tempDir)
 
 	fileCount := 0
@@ -9572,7 +7010,7 @@ func backupExport(name string, exportPath string) {
 	}
 
 	if fileCount == 0 {
-		fmt.Println("Error: No config files found to backup")
+		fmt.Println("error: no config files found to backup")
 		return
 	}
 
@@ -9602,13 +7040,16 @@ func backupImport(name string, importPath string) {
 	}
 
 	if _, err := os.Stat(tarFile); err != nil {
-		fmt.Printf("Error: Backup '%s' not found\n", tarFile)
+		fmt.Printf("error: backup '%s' not found\n", tarFile)
 		fmt.Println("Use 'show backups' to list available backups")
 		return
 	}
 
-	tempDir := fmt.Sprintf("/tmp/floofos-restore-%d", time.Now().Unix())
-	os.MkdirAll(tempDir, 0755)
+	tempDir, err := os.MkdirTemp("", "floofos-restore-")
+	if err != nil {
+		fmt.Printf("error: cannot create a temporary directory: %v\n", err)
+		return
+	}
 	defer os.RemoveAll(tempDir)
 
 	tarCmd := exec.Command("tar", "-xzf", tarFile, "-C", tempDir)
@@ -9631,17 +7072,25 @@ func backupImport(name string, importPath string) {
 		os.MkdirAll(dir, 0755)
 
 		if err := os.WriteFile(file, data, 0644); err != nil {
-			fmt.Printf("Warning: Failed to restore %s: %v\n", file, err)
+			fmt.Printf("warning: failed to restore %s: %v\n", file, err)
 			continue
 		}
 		restoredCount++
 	}
 
 	if restoredCount == 0 {
-		fmt.Println("Error: No files were restored from backup")
+		fmt.Println("error: no files were restored from backup")
 		return
 	}
 
+	routingRegenerate = true
+	firewallRegenerate = true
+	markVPPRestore()
+	writeTailJournal(readTailJournal())
+	resetHelpCache()
+	if configSession.Open() {
+		configSession.Committed(renderRunningConfig())
+	}
 	hasUnsavedChanges = true
 	auditLogInfo(fmt.Sprintf("Backup imported: %s (%d files)", name, restoredCount))
 	fmt.Printf("Configuration imported from: %s\n", tarFile)
@@ -9655,7 +7104,7 @@ func restoreRollback(num int) {
 	rollbackPath := fmt.Sprintf("%s/%d", rollbackDir, num)
 
 	if _, err := os.Stat(rollbackPath); err != nil {
-		fmt.Printf("Error: Rollback %d not found\n", num)
+		fmt.Printf("error: rollback %d not found\n", num)
 		fmt.Println("Type 'rollback ?' for available rollback points")
 		return
 	}
@@ -9666,11 +7115,15 @@ func restoreRollback(num int) {
 	}
 
 	routingRegenerate = true
+	firewallRegenerate = true
+	markVPPRestore()
+	writeTailJournal(readTailJournal())
 	resetHelpCache()
 	if configSession.Open() {
 		configSession.Committed(renderRunningConfig())
 	}
 
+	logEvent(facilityUser, severityNotice, "ROLLBACK", "user %s loaded rollback %d", eventUser(), num)
 	hasUnsavedChanges = true
 	fmt.Println("Configuration loaded from rollback point")
 	fmt.Println("Run 'commit' to apply changes")
@@ -9685,87 +7138,51 @@ func restoreConfigFiles(sourcePath string) bool {
 		data, err := os.ReadFile(backupFile)
 		if err != nil {
 			if os.IsNotExist(err) {
-				if file == routingStatementsFile || file == ospfConfigFile {
+				if file == routingStatementsFile || file == ospfConfigFile || file == syslogHostsFile || file == firewallStatementsFile || file == firewallBootFile {
 					os.Remove(file)
 				}
 				continue
 			}
-			fmt.Printf("Error: Failed to read %s\n", filename)
+			fmt.Printf("error: failed to read %s\n", filename)
 			return false
 		}
 
 		dir := filepath.Dir(file)
 		if err := os.MkdirAll(dir, 0755); err != nil {
-			fmt.Printf("Error: Failed to create directory for %s\n", filename)
+			fmt.Printf("error: failed to create directory for %s\n", filename)
 			return false
 		}
 
 		err = os.WriteFile(file, data, 0644)
 		if err != nil {
-			fmt.Printf("Error: Failed to write %s\n", filename)
+			fmt.Printf("error: failed to write %s\n", filename)
 			return false
 		}
 	}
 	return true
 }
 
-func isLoggingGlobalEnabled() bool {
+func logConfEnabled(key string) bool {
 	data, err := os.ReadFile(logConfFile)
 	if err != nil {
 		return true
 	}
 
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
+	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "LOGGING_GLOBAL_ENABLED=") {
-			value := strings.TrimPrefix(line, "LOGGING_GLOBAL_ENABLED=")
-			return value == "true"
+		if strings.HasPrefix(line, key+"=") {
+			return strings.TrimPrefix(line, key+"=") == "true"
 		}
 	}
 	return true
 }
 
 func isLoggingSystemEnabled() bool {
-	if !isLoggingGlobalEnabled() {
-		return false
-	}
-
-	data, err := os.ReadFile(logConfFile)
-	if err != nil {
-		return true
-	}
-
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "LOGGING_SYSTEM_ENABLED=") {
-			value := strings.TrimPrefix(line, "LOGGING_SYSTEM_ENABLED=")
-			return value == "true"
-		}
-	}
-	return true
+	return logConfEnabled("LOGGING_SYSTEM_ENABLED")
 }
 
 func isLoggingBGPEnabled() bool {
-	if !isLoggingGlobalEnabled() {
-		return false
-	}
-
-	data, err := os.ReadFile(logConfFile)
-	if err != nil {
-		return true
-	}
-
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "LOGGING_BGP_ENABLED=") {
-			value := strings.TrimPrefix(line, "LOGGING_BGP_ENABLED=")
-			return value == "true"
-		}
-	}
-	return true
+	return logConfEnabled("LOGGING_BGP_ENABLED")
 }
 
 func setLogConfig(key string, value bool) error {
@@ -9799,198 +7216,43 @@ func setLogConfig(key string, value bool) error {
 	return os.WriteFile(logConfFile, []byte(strings.Join(lines, "\n")), 0644)
 }
 
-func setLogGlobalEnable() {
-	cmd := exec.Command("systemctl", "start", "rsyslog")
-	cmd.Run()
-	cmd = exec.Command("systemctl", "enable", "rsyslog")
-	cmd.Run()
-
-	if err := setLogConfig("LOGGING_GLOBAL_ENABLED", true); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	if err := setLogConfig("LOGGING_SYSTEM_ENABLED", true); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	if err := setLogConfig("LOGGING_BGP_ENABLED", true); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	applyBGPSyslogRule(true)
-
-	fmt.Println("All logging systems enabled")
-}
-
-func setLogGlobalDisable() {
-	fmt.Println("WARNING: This will disable ALL logging systems")
-	fmt.Println("  - System audit logs will stop")
-	fmt.Println("  - BGP routing logs will stop")
-	fmt.Println("  - Critical events will not be recorded")
-	fmt.Println()
-	fmt.Println("To proceed, run: set all logging disable confirm")
-}
-
-func setLogGlobalDisableConfirmed() {
-
-	cmd := exec.Command("systemctl", "stop", "rsyslog")
-	cmd.Run()
-	cmd = exec.Command("systemctl", "disable", "rsyslog")
-	cmd.Run()
-
-	if err := setLogConfig("LOGGING_GLOBAL_ENABLED", false); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	if err := setLogConfig("LOGGING_SYSTEM_ENABLED", false); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	if err := setLogConfig("LOGGING_BGP_ENABLED", false); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
+func backupTable() string {
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		return ""
 	}
 
-	fmt.Println("All logging systems disabled")
-}
-
-func setLogSystemEnable() {
-	if err := setLogConfig("LOGGING_SYSTEM_ENABLED", true); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	fmt.Println("Audit logging enabled")
-}
-
-func setLogSystemDisable() {
-	if err := setLogConfig("LOGGING_SYSTEM_ENABLED", false); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	fmt.Println("Audit logging disabled")
-}
-
-func applyBGPSyslogRule(enabled bool) {
-	if _, err := os.Stat(filepath.Dir(bgpSyslogRule)); err != nil {
-		return
-	}
-
-	if enabled {
-		if _, err := os.Stat(bgpSyslogRule); err != nil {
-			return
+	rows := [][]string{{"Name", "Created", "Size"}}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".tar.gz") {
+			continue
 		}
-		os.Remove(bgpSyslogRule)
-	} else {
-		rule := ":programname, startswith, \"bird\" stop\n"
-		if err := os.WriteFile(bgpSyslogRule, []byte(rule), 0644); err != nil {
-			fmt.Printf("Warning: Failed to update rsyslog rule: %v\n", err)
-			return
+		info, err := entry.Info()
+		if err != nil {
+			continue
 		}
+		rows = append(rows, []string{
+			strings.TrimSuffix(entry.Name(), ".tar.gz"),
+			info.ModTime().In(systemZone()).Format("2006-01-02 15:04:05"),
+			fmt.Sprintf("%d KB", (info.Size()+1023)/1024),
+		})
 	}
-
-	if err := exec.Command("systemctl", "restart", "rsyslog").Run(); err != nil {
-		fmt.Println("Warning: Failed to reload rsyslog, the change applies on next restart")
+	if len(rows) == 1 {
+		return ""
 	}
-}
-
-func setLogBGPEnable() {
-	if err := setLogConfig("LOGGING_BGP_ENABLED", true); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	applyBGPSyslogRule(true)
-	fmt.Println("BGP logging enabled")
-}
-
-func setLogBGPDisable() {
-	if err := setLogConfig("LOGGING_BGP_ENABLED", false); err != nil {
-		fmt.Println("Error: Failed to update configuration")
-		return
-	}
-	applyBGPSyslogRule(false)
-	fmt.Println("BGP logging disabled")
-	fmt.Println("BIRD messages are no longer written to syslog")
+	return formatColumns(rows)
 }
 
 func listNamedBackups() {
-	fmt.Println("Available backups:")
-
-	entries, err := os.ReadDir(backupDir)
-	if err != nil || len(entries) == 0 {
-		fmt.Println("  (no backups)")
+	if table := backupTable(); table != "" {
+		fmt.Print(table)
 		return
 	}
-
-	found := false
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".tar.gz") {
-			info, _ := entry.Info()
-			modTime := info.ModTime().Format("2006-01-02 15:04:05")
-			name := strings.TrimSuffix(entry.Name(), ".tar.gz")
-			size := info.Size() / 1024
-			fmt.Printf("  %-25s %s  %dKB\n", name, modTime, size)
-			found = true
-		}
-	}
-	if !found {
-		fmt.Println("  (no backups)")
-	}
-	fmt.Println()
+	fmt.Printf("No exported backups in %s\n", backupDir)
 }
 
 func showAllBackups() {
-	fmt.Println("Exported Backups:")
-	fmt.Printf("  Location: %s\n", backupDir)
-	fmt.Println()
-
-	entries, err := os.ReadDir(backupDir)
-	if err != nil || len(entries) == 0 {
-		fmt.Println("  (no backups)")
-	} else {
-		found := false
-		for _, entry := range entries {
-			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".tar.gz") {
-				info, _ := entry.Info()
-				modTime := info.ModTime().Format("2006-01-02 15:04:05")
-				name := strings.TrimSuffix(entry.Name(), ".tar.gz")
-				size := info.Size() / 1024
-				fmt.Printf("  %-25s %s  %dKB\n", name, modTime, size)
-				found = true
-			}
-		}
-		if !found {
-			fmt.Println("  (no backups)")
-		}
-	}
-
-	fmt.Println()
-	fmt.Println("Rollback History (last 50 commits):")
-
-	hasRollbacks := false
-	for i := 0; i < maxRollbacks; i++ {
-		rollbackPath := fmt.Sprintf("%s/%d", rollbackDir, i)
-		if info, err := os.Stat(rollbackPath); err == nil {
-			modTime := info.ModTime().Format("2006-01-02 15:04:05")
-			current := ""
-			if i == 0 {
-				current = " (current)"
-			}
-
-			comment := ""
-			if commentData, err := os.ReadFile(rollbackPath + ".comment"); err == nil {
-				comment = fmt.Sprintf(" \"%s\"", string(commentData))
-			}
-
-			fmt.Printf("  %-3d %s%s%s\n", i, modTime, current, comment)
-			hasRollbacks = true
-		}
-	}
-
-	if !hasRollbacks {
-		fmt.Println("  (no rollback history)")
-	}
-
-	fmt.Println()
+	listNamedBackups()
 }
 
 func showRollbackHelp() {
@@ -10033,7 +7295,7 @@ func showRollbackHelp() {
 			}
 		}
 		if count > 10 {
-			fmt.Printf("  ... and %d more (use 'show backups' to see all)\n", count-10)
+			fmt.Printf("  ... and %d more (use 'show system commit' to see all)\n", count-10)
 		}
 	}
 
@@ -10043,337 +7305,6 @@ func showRollbackHelp() {
 func getFilename(path string) string {
 	parts := strings.Split(path, "/")
 	return parts[len(parts)-1]
-}
-
-func showTrafficInterface(ifname string) {
-	testCmd := exec.Command("vppctl", "show", "interface", ifname)
-	testOutput, err := testCmd.CombinedOutput()
-
-	validInterface := false
-	if err == nil && len(testOutput) > 0 {
-		outputStr := string(testOutput)
-		if strings.Contains(outputStr, "unknown input") {
-			validInterface = false
-		} else if strings.Contains(outputStr, "rx packets") || strings.Contains(outputStr, "tx packets") {
-			validInterface = true
-		}
-	}
-
-	if !validInterface {
-		fmt.Printf("Error: Interface '%s' not found\n", ifname)
-		fmt.Println()
-		fmt.Println("Available interfaces:")
-		listCmd := exec.Command("vppctl", "show", "interface")
-		if output, err := listCmd.CombinedOutput(); err == nil {
-			lines := strings.Split(string(output), "\n")
-			foundAny := false
-			for _, line := range lines {
-				if strings.Contains(line, " up ") || strings.Contains(line, " down ") {
-					fields := strings.Fields(line)
-					if len(fields) > 0 {
-						fmt.Printf("  %s\n", fields[0])
-						foundAny = true
-					}
-				}
-			}
-			if !foundAny {
-				fmt.Println("  (no interfaces found)")
-			}
-		} else {
-			fmt.Println("  (unable to list interfaces)")
-		}
-		fmt.Println()
-		return
-	}
-
-	if err := ui.Init(); err != nil {
-		fmt.Printf("Error: Failed to initialize UI: %v\n", err)
-		return
-	}
-	defer ui.Close()
-
-	rxChart := widgets.NewPlot()
-	rxChart.Title = fmt.Sprintf("Interface %s - Receive Traffic (Kbps)", ifname)
-	rxChart.Data = make([][]float64, 1)
-	rxChart.Data[0] = []float64{0}
-	rxChart.DataLabels = []string{"RX"}
-	rxChart.LineColors[0] = ui.ColorRed
-	rxChart.DotMarkerRune = '•'
-	rxChart.AxesColor = ui.ColorWhite
-	rxChart.SetRect(0, 0, 100, 12)
-
-	txChart := widgets.NewPlot()
-	txChart.Title = "Transmit Traffic (Kbps)"
-	txChart.Data = make([][]float64, 1)
-	txChart.Data[0] = []float64{0}
-	txChart.DataLabels = []string{"TX"}
-	txChart.LineColors[0] = ui.ColorBlue
-	txChart.DotMarkerRune = '•'
-	txChart.AxesColor = ui.ColorWhite
-	txChart.SetRect(0, 12, 100, 24)
-
-	stats := widgets.NewParagraph()
-	stats.Title = "Statistics"
-	stats.Text = "Initializing..."
-	stats.SetRect(0, 24, 100, 32)
-
-	maxDataPoints := 155
-	rxHistory := []float64{0, 0}
-	txHistory := []float64{0, 0}
-
-	var prevStats *InterfaceStats
-	paused := false
-
-	rxChart.Data[0] = []float64{0, 0}
-	txChart.Data[0] = []float64{0, 0}
-
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				return
-			}
-		}()
-		ui.Render(rxChart, txChart, stats)
-	}()
-
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	uiEvents := ui.PollEvents()
-
-	for {
-		select {
-		case e := <-uiEvents:
-			switch e.ID {
-			case "q", "<C-c>":
-				return
-			case "r":
-				rxHistory = []float64{0, 0}
-				txHistory = []float64{0, 0}
-				rxChart.Data = make([][]float64, 1)
-				rxChart.Data[0] = []float64{0, 0}
-				txChart.Data = make([][]float64, 1)
-				txChart.Data[0] = []float64{0, 0}
-				prevStats = nil
-				func() {
-					defer func() {
-						if r := recover(); r != nil {
-							return
-						}
-					}()
-					ui.Render(rxChart, txChart, stats)
-				}()
-			case "p":
-				paused = !paused
-				if paused {
-					stats.Title = "Statistics (PAUSED)"
-				} else {
-					stats.Title = "Statistics"
-				}
-				func() {
-					defer func() {
-						if r := recover(); r != nil {
-							return
-						}
-					}()
-					ui.Render(rxChart, txChart, stats)
-				}()
-			}
-
-		case <-ticker.C:
-			if paused {
-				continue
-			}
-
-			currentStats := getVPPInterfaceStats(ifname)
-
-			var rxBps, txBps, rxPps, txPps float64
-
-			if prevStats != nil {
-				rxBps = float64(currentStats.RxBytes-prevStats.RxBytes) * 8.0
-				txBps = float64(currentStats.TxBytes-prevStats.TxBytes) * 8.0
-
-				rxPps = float64(currentStats.RxPackets - prevStats.RxPackets)
-				txPps = float64(currentStats.TxPackets - prevStats.TxPackets)
-			}
-
-			rxHistory = append(rxHistory, rxBps/1e3)
-			txHistory = append(txHistory, txBps/1e3)
-			if len(rxHistory) > maxDataPoints {
-				rxHistory = rxHistory[1:]
-				txHistory = txHistory[1:]
-			}
-
-			if len(rxHistory) >= 2 {
-				if len(rxChart.Data) == 0 {
-					rxChart.Data = make([][]float64, 1)
-					txChart.Data = make([][]float64, 1)
-				}
-				rxChart.Data[0] = make([]float64, len(rxHistory))
-				txChart.Data[0] = make([]float64, len(txHistory))
-				copy(rxChart.Data[0], rxHistory)
-				copy(txChart.Data[0], txHistory)
-			} else {
-				rxChart.Data = make([][]float64, 1)
-				rxChart.Data[0] = []float64{0, 0}
-				txChart.Data = make([][]float64, 1)
-				txChart.Data[0] = []float64{0, 0}
-			}
-
-			rxRate, rxUnit := formatTraffic(rxBps)
-			txRate, txUnit := formatTraffic(txBps)
-
-			statsText := fmt.Sprintf("RX: %.2f %s | TX: %.2f %s | Link Speed: %.1f Gbps\n", rxRate, rxUnit, txRate, txUnit, currentStats.LinkSpeedGbps)
-			statsText += fmt.Sprintf("Packets/sec: %.0f pps (RX), %.0f pps (TX)\n", rxPps, txPps)
-			statsText += fmt.Sprintf("Drops: %d | Errors: %d\n", currentStats.Drops, currentStats.Errors)
-			statsText += "\nPress 'q' to exit, 'r' to reset, 'p' to pause/resume"
-			stats.Text = statsText
-
-			prevStats = &currentStats
-
-			termWidth, termHeight := ui.TerminalDimensions()
-			rxChart.SetRect(0, 0, termWidth, (termHeight-7)/2)
-			txChart.SetRect(0, (termHeight-7)/2, termWidth, termHeight-7)
-			stats.SetRect(0, termHeight-7, termWidth, termHeight)
-
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						return
-					}
-				}()
-				ui.Render(rxChart, txChart, stats)
-			}()
-		}
-	}
-}
-
-func getVPPInterfaceStats(ifname string) InterfaceStats {
-	stats := InterfaceStats{}
-
-	cmd := exec.Command("vppctl", "show", "interface", ifname)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return stats
-	}
-
-	lines := strings.Split(string(output), "\n")
-
-	for _, line := range lines {
-		lineTrimmed := strings.TrimSpace(line)
-		fields := strings.Fields(lineTrimmed)
-
-		if len(fields) == 0 {
-			continue
-		}
-
-		for i := 0; i < len(fields)-1; i++ {
-			if fields[i] == "rx" && fields[i+1] == "packets" && i+2 < len(fields) {
-				if val, err := strconv.ParseUint(fields[i+2], 10, 64); err == nil {
-					stats.RxPackets = val
-				}
-			}
-			if fields[i] == "rx" && fields[i+1] == "bytes" && i+2 < len(fields) {
-				if val, err := strconv.ParseUint(fields[i+2], 10, 64); err == nil {
-					stats.RxBytes = val
-				}
-			}
-			if fields[i] == "tx" && fields[i+1] == "packets" && i+2 < len(fields) {
-				if val, err := strconv.ParseUint(fields[i+2], 10, 64); err == nil {
-					stats.TxPackets = val
-				}
-			}
-			if fields[i] == "tx" && fields[i+1] == "bytes" && i+2 < len(fields) {
-				if val, err := strconv.ParseUint(fields[i+2], 10, 64); err == nil {
-					stats.TxBytes = val
-				}
-			}
-			if fields[i] == "drops" && i+1 < len(fields) {
-				if val, err := strconv.ParseUint(fields[i+1], 10, 64); err == nil {
-					stats.Drops += val
-				}
-			}
-		}
-
-		if strings.Contains(lineTrimmed, "rx-error") || strings.Contains(lineTrimmed, "tx-error") {
-			for i, field := range fields {
-				if (field == "rx-error" || field == "tx-error") && i+1 < len(fields) {
-					if errorCount, err := strconv.ParseUint(fields[i+1], 10, 64); err == nil {
-						stats.Errors += errorCount
-					}
-				}
-			}
-		}
-	}
-
-	stats.LinkSpeedGbps = getLinkSpeedFromLinux(ifname)
-
-	return stats
-}
-
-func getLinkSpeedFromLinux(vppIfname string) float64 {
-
-	maxSpeed := 0.0
-
-	lsCmd := exec.Command("ip", "netns", "exec", "dataplane", "ls", "/sys/class/net")
-	output, err := lsCmd.CombinedOutput()
-	if err != nil {
-		return 1.0
-	}
-
-	linuxInterfaces := strings.Fields(string(output))
-
-	for _, linuxIf := range linuxInterfaces {
-		if linuxIf == "lo" {
-			continue
-		}
-
-		cmd := exec.Command("ip", "netns", "exec", "dataplane", "ethtool", linuxIf)
-		if output, err := cmd.CombinedOutput(); err == nil {
-			lines := strings.Split(string(output), "\n")
-			for _, line := range lines {
-				if strings.Contains(line, "Speed:") {
-					fields := strings.Fields(line)
-					for i, field := range fields {
-						if field == "Speed:" && i+1 < len(fields) {
-							speedStr := fields[i+1]
-							speedStr = strings.TrimSuffix(speedStr, "Mb/s")
-							speedStr = strings.TrimSuffix(speedStr, "Gb/s")
-							if speed, err := strconv.ParseFloat(speedStr, 64); err == nil {
-								var detectedSpeed float64
-								if strings.Contains(fields[i+1], "Gb/s") {
-									detectedSpeed = speed
-								} else if strings.Contains(fields[i+1], "Mb/s") {
-									detectedSpeed = speed / 1000.0
-								}
-								if detectedSpeed > maxSpeed {
-									maxSpeed = detectedSpeed
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-
-		cmd2 := exec.Command("ip", "netns", "exec", "dataplane", "cat", fmt.Sprintf("/sys/class/net/%s/speed", linuxIf))
-		if output, err := cmd2.CombinedOutput(); err == nil {
-			speedMbps, _ := strconv.ParseFloat(strings.TrimSpace(string(output)), 64)
-			speedGbps := speedMbps / 1000.0
-			if speedGbps > 0 && speedGbps > maxSpeed {
-				maxSpeed = speedGbps
-			}
-		}
-	}
-
-	if maxSpeed == 0.01 {
-		maxSpeed = 1.0
-	}
-
-	if maxSpeed > 0 {
-		return maxSpeed
-	}
-	return 1.0
 }
 
 func formatTraffic(bitsPerSec float64) (float64, string) {
@@ -10387,747 +7318,193 @@ func formatTraffic(bitsPerSec float64) (float64, string) {
 	return bitsPerSec, "bps"
 }
 
-func handleSecuritySetCommands(args []string) {
+func handleServiceSetCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: set security <firewall|fail2ban|rate-limit>")
+		fmt.Println("Usage: set service <ssh|snmp|telnet> ...")
 		return
 	}
 
 	switch args[0] {
-	case "firewall":
-		if len(args) < 2 {
-			fmt.Println("Usage: set security firewall <enable|disable|rule>")
+	case "telnet":
+		setTelnetService(args[1:])
+
+	case "ssh":
+		if len(args) != 3 {
+			fmt.Println("Usage: set service ssh <listen-address|password-auth|port|rate-limit|root-login> <value>")
 			return
 		}
 
+		value := args[2]
+		var err error
 		switch args[1] {
-		case "enable":
-			if err := security.EnableFirewall(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to enable firewall: %v", err))
-			} else {
-				fmt.Println("Firewall enabled successfully")
-				auditLogInfo("Firewall enabled")
-			}
-
-		case "disable":
-			if err := security.DisableFirewall(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to disable firewall: %v", err))
-			} else {
-				fmt.Println("Firewall disabled successfully")
-				auditLogInfo("Firewall disabled")
-			}
-
-		case "rule":
-			if len(args) < 3 {
-				fmt.Println("Usage: set security firewall rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
-				fmt.Println("\nExamples:")
-				fmt.Println("  set security firewall rule api-server protocol tcp port 8080 action accept")
-				fmt.Println("  set security firewall rule mgmt-only protocol tcp port 8080 src-address 10.0.0.0/8 action accept")
+		case "port":
+			port, convErr := strconv.Atoi(value)
+			if convErr != nil || port < 1 || port > 65535 {
+				fmt.Printf("error: invalid port '%s' (1-65535)\n", value)
 				return
 			}
-
-			ruleName := args[2]
-			protocol := ""
-			port := ""
-			srcAddress := ""
-			action := ""
-
-			i := 3
-			for i < len(args) {
-				switch args[i] {
-				case "protocol":
-					if i+1 < len(args) {
-						protocol = args[i+1]
-						i += 2
-					} else {
-						fmt.Println("Error: protocol requires a value")
-						return
-					}
-				case "port":
-					if i+1 < len(args) {
-						port = args[i+1]
-						i += 2
-					} else {
-						fmt.Println("Error: port requires a value")
-						return
-					}
-				case "src-address":
-					if i+1 < len(args) {
-						srcAddress = args[i+1]
-						i += 2
-					} else {
-						fmt.Println("Error: src-address requires a value")
-						return
-					}
-				case "action":
-					if i+1 < len(args) {
-						action = args[i+1]
-						i += 2
-					} else {
-						fmt.Println("Error: action requires a value")
-						return
-					}
-				default:
-					fmt.Printf("Error: unknown parameter '%s'\n", args[i])
-					return
-				}
-			}
-
-			if action == "" {
-				fmt.Println("Error: action is required")
-				fmt.Println("Usage: set security firewall rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
+			err = security.SetSSHPort(port)
+		case "rate-limit":
+			limit, convErr := strconv.Atoi(value)
+			if convErr != nil {
+				fmt.Printf("error: invalid number '%s'\n", value)
 				return
 			}
-
-			if protocol == "" || port == "" {
-				fmt.Println("Error: protocol and port are required")
-				fmt.Println("Usage: set security firewall rule <name> protocol <tcp|udp> port <port> [src-address <ip/cidr>] action <accept|drop>")
+			err = security.SetSSHRateLimit(limit)
+		case "root-login", "password-auth":
+			if value != "enable" && value != "disable" {
+				fmt.Printf("unknown input `%s?'\n", value)
 				return
 			}
-
-			if security.RuleBlocksManagement(protocol, port, srcAddress, action) {
-				fmt.Printf("Warning: rule '%s' would block SSH access to this router\n", ruleName)
-				fmt.Println("Recovery requires console access")
-				fmt.Print("Continue? (Y/N): ")
-				reader := bufio.NewReader(os.Stdin)
-				response, _ := reader.ReadString('\n')
-				response = strings.TrimSpace(strings.ToUpper(response))
-				if response != "Y" && response != "YES" {
-					fmt.Println("Aborted")
-					return
-				}
+			switch {
+			case args[1] == "root-login":
+				err = security.SetRootLogin(value == "enable")
+			case value == "enable":
+				err = security.EnablePasswordAuth()
+			default:
+				err = security.DisablePasswordAuth()
 			}
-
-			if err := security.AddFirewallRule(ruleName, protocol, port, srcAddress, action); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to add firewall rule: %v", err))
-			} else {
-				fmt.Printf("Firewall rule '%s' added successfully\n", ruleName)
-				auditLogInfo(fmt.Sprintf("Added firewall rule: %s", ruleName))
+		case "listen-address":
+			address, parseErr := netip.ParseAddr(value)
+			if parseErr != nil || address.Zone() != "" {
+				fmt.Printf("error: invalid listen-address '%s' (expected an IPv4 or IPv6 address)\n", value)
+				return
 			}
-
+			err = security.AddListenAddress(address.String())
 		default:
 			fmt.Printf("unknown input `%s?'\n", args[1])
-		}
-
-	case "fail2ban":
-		if len(args) < 2 {
-			fmt.Println("Usage: set security fail2ban <enable|disable|maxretry|bantime>")
 			return
 		}
 
-		switch args[1] {
-		case "enable":
-			if err := security.EnableFail2ban(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to enable fail2ban: %v", err))
-			} else {
-				fmt.Println("Fail2ban enabled successfully")
-				auditLogInfo("Fail2ban enabled")
-			}
-
-		case "disable":
-			if err := security.DisableFail2ban(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to disable fail2ban: %v", err))
-			} else {
-				fmt.Println("Fail2ban disabled successfully")
-				auditLogInfo("Fail2ban disabled")
-			}
-
-		case "maxretry":
-			if len(args) < 3 {
-				fmt.Println("Usage: set security fail2ban maxretry <number>")
-				return
-			}
-			maxRetry, err := strconv.Atoi(args[2])
-			if err != nil {
-				fmt.Printf("Error: Invalid number: %v\n", err)
-				return
-			}
-
-			if err := security.SetMaxRetry(maxRetry); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set maxretry: %v", err))
-			} else {
-				fmt.Printf("Fail2ban maxretry set to %d\n", maxRetry)
-				auditLogInfo(fmt.Sprintf("Set fail2ban maxretry: %d", maxRetry))
-			}
-
-		case "bantime":
-			if len(args) < 3 {
-				fmt.Println("Usage: set security fail2ban bantime <seconds>")
-				return
-			}
-			bantime, err := strconv.Atoi(args[2])
-			if err != nil {
-				fmt.Printf("Error: Invalid number: %v\n", err)
-				return
-			}
-
-			if err := security.SetBanTime(bantime); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set bantime: %v", err))
-			} else {
-				fmt.Printf("Fail2ban bantime set to %d seconds\n", bantime)
-				auditLogInfo(fmt.Sprintf("Set fail2ban bantime: %d", bantime))
-			}
-
-		default:
-			fmt.Printf("unknown input `%s?'\n", args[1])
-		}
-
-	case "rate-limit":
-		if len(args) < 2 {
-			fmt.Println("Usage: set security rate-limit ssh <connections-per-minute>")
-			return
-		}
-
-		if args[1] != "ssh" {
-			fmt.Printf("unknown input `%s?'\n", args[1])
-			return
-		}
-
-		if len(args) < 3 {
-			fmt.Println("Usage: set security rate-limit ssh <connections-per-minute>")
-			return
-		}
-
-		limit, err := strconv.Atoi(args[2])
 		if err != nil {
-			fmt.Printf("Error: Invalid number: %v\n", err)
+			fmt.Printf("error: %v\n", err)
+			auditLogError(fmt.Sprintf("Failed to set service ssh %s %s: %v", args[1], value, err))
+			return
+		}
+		auditLogInfo(fmt.Sprintf("SSH %s set to %s", args[1], value))
+
+	case "snmp":
+		if len(args) < 3 {
+			fmt.Println("Usage: set service snmp <community|contact|location> <value>")
 			return
 		}
 
-		if err := security.SetSSHRateLimit(limit); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to set SSH rate limit: %v", err))
+		value := strings.Trim(strings.Join(args[2:], " "), "\"")
+		var err error
+		switch args[1] {
+		case "community":
+			err = snmp.SetCommunity(value)
+		case "location":
+			err = snmp.SetLocation(value)
+		case "contact":
+			err = snmp.SetContact(value)
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[1])
 			return
 		}
 
-		fmt.Printf("SSH rate limit set to %d connections/minute\n", limit)
-		auditLogInfo(fmt.Sprintf("Set SSH rate limit: %d connections/minute", limit))
+		if err != nil {
+			fmt.Printf("error: %v\n", err)
+			auditLogError(fmt.Sprintf("Failed to set service snmp %s: %v", args[1], err))
+			return
+		}
+		if args[1] == "community" {
+			auditLogInfo("SNMP community changed, agent enabled")
+		} else {
+			auditLogInfo(fmt.Sprintf("SNMP %s set to %s", args[1], value))
+		}
 
 	default:
 		fmt.Printf("unknown input `%s?'\n", args[0])
 	}
 }
 
-func handleServiceSetCommands(args []string) {
-	if len(args) == 0 {
-		fmt.Println("Usage: set service <ssh|snmp> ...")
-		return
-	}
-
-	switch args[0] {
-	case "ssh":
-		if len(args) < 2 {
-			fmt.Println("Usage: set service ssh <port|root-login|password-auth|listen-address> <value>")
-			return
-		}
-
-		switch args[1] {
-		case "port":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service ssh port <1-65535>")
-				return
-			}
-			port, err := strconv.Atoi(args[2])
-			if err != nil || port < 1 || port > 65535 {
-				fmt.Println("Error: Invalid port number (1-65535)")
-				return
-			}
-			if err := security.SetSSHPort(port); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set SSH port: %v", err))
-			} else {
-				fmt.Printf("SSH port set to %d\n", port)
-				auditLogInfo(fmt.Sprintf("SSH port changed to %d", port))
-			}
-
-		case "root-login":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service ssh root-login <enable|disable>")
-				return
-			}
-			switch args[2] {
-			case "enable":
-				if err := security.SetRootLogin(true); err != nil {
-					fmt.Printf("Error: %v\n", err)
-					auditLogError(fmt.Sprintf("Failed to enable root login: %v", err))
-				} else {
-					fmt.Println("Root login enabled")
-					auditLogInfo("SSH root login enabled")
-				}
-			case "disable":
-				if err := security.SetRootLogin(false); err != nil {
-					fmt.Printf("Error: %v\n", err)
-					auditLogError(fmt.Sprintf("Failed to disable root login: %v", err))
-				} else {
-					fmt.Println("Root login disabled")
-					auditLogInfo("SSH root login disabled")
-				}
-			default:
-				fmt.Println("Usage: set service ssh root-login <enable|disable>")
-			}
-
-		case "password-auth":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service ssh password-auth <enable|disable>")
-				return
-			}
-			switch args[2] {
-			case "enable":
-				if err := security.EnablePasswordAuth(); err != nil {
-					fmt.Printf("Error: %v\n", err)
-					auditLogError(fmt.Sprintf("Failed to enable password auth: %v", err))
-				} else {
-					fmt.Println("SSH password authentication enabled")
-					auditLogInfo("SSH password authentication enabled")
-				}
-			case "disable":
-				if err := security.DisablePasswordAuth(); err != nil {
-					fmt.Printf("Error: %v\n", err)
-					auditLogError(fmt.Sprintf("Failed to disable password auth: %v", err))
-				} else {
-					fmt.Println("SSH password authentication disabled")
-					auditLogInfo("SSH password authentication disabled")
-				}
-			default:
-				fmt.Println("Usage: set service ssh password-auth <enable|disable>")
-			}
-
-		case "listen-address":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service ssh listen-address <ip-address>")
-				return
-			}
-			if err := security.SetListenAddress(args[2]); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set SSH listen address: %v", err))
-			} else {
-				fmt.Printf("SSH listen address set to %s\n", args[2])
-				auditLogInfo(fmt.Sprintf("SSH listen address set to %s", args[2]))
-			}
-
-		case "key":
-			if len(args) < 4 {
-				fmt.Println("Usage: set service ssh key <username> <public-key>")
-				return
-			}
-			username := args[2]
-			publicKey := strings.Trim(strings.Join(args[3:], " "), "\"")
-			if err := security.AddSSHKey(username, publicKey); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to add SSH key for %s: %v", username, err))
-			} else {
-				fmt.Printf("SSH public key added for user '%s'\n", username)
-				auditLogInfo(fmt.Sprintf("Added SSH key for user: %s", username))
-			}
-
-		default:
-			fmt.Printf("unknown input '%s?'\n", args[1])
-		}
-
-	case "snmp":
-		if len(args) < 2 {
-			fmt.Println("Usage: set service snmp <enable|disable|community|location|contact> ...")
-			return
-		}
-
-		switch args[1] {
-		case "enable":
-			if err := snmp.EnableSNMP(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to enable SNMP: %v", err))
-			} else {
-				fmt.Println("SNMP agent enabled")
-				auditLogInfo("SNMP agent enabled")
-			}
-
-		case "disable":
-			if err := snmp.DisableSNMP(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to disable SNMP: %v", err))
-			} else {
-				fmt.Println("SNMP agent disabled")
-				auditLogInfo("SNMP agent disabled")
-			}
-
-		case "community":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service snmp community <string>")
-				return
-			}
-			if err := snmp.SetCommunity(args[2]); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set SNMP community: %v", err))
-			} else {
-				fmt.Printf("SNMP community set to '%s'\n", args[2])
-				auditLogInfo(fmt.Sprintf("SNMP community changed to %s", args[2]))
-			}
-
-		case "location":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service snmp location <string>")
-				return
-			}
-			location := strings.Join(args[2:], " ")
-			if err := snmp.SetLocation(location); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set SNMP location: %v", err))
-			} else {
-				fmt.Printf("SNMP location set to '%s'\n", location)
-				auditLogInfo(fmt.Sprintf("SNMP location set to %s", location))
-			}
-
-		case "contact":
-			if len(args) < 3 {
-				fmt.Println("Usage: set service snmp contact <string>")
-				return
-			}
-			contact := strings.Join(args[2:], " ")
-			if err := snmp.SetContact(contact); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to set SNMP contact: %v", err))
-			} else {
-				fmt.Printf("SNMP contact set to '%s'\n", contact)
-				auditLogInfo(fmt.Sprintf("SNMP contact set to %s", contact))
-			}
-
-		default:
-			fmt.Printf("unknown input '%s?'\n", args[1])
-		}
-
-	default:
-		fmt.Printf("unknown input '%s?'\n", args[0])
-	}
-}
-
 func handleServiceDeleteCommands(args []string) {
 	if len(args) == 0 {
-		fmt.Println("Usage: delete service <ssh|snmp> [parameter]")
+		fmt.Println("Usage: delete service <ssh|snmp|telnet> [parameter]")
 		return
 	}
 
-	switch args[0] {
-	case "ssh":
-		if len(args) < 2 {
-			fmt.Println("Usage: delete service ssh <port|root-login|password-auth|listen-address>")
-			return
+	var err error
+	switch {
+	case args[0] == "telnet":
+		if !deleteTelnetService(args[1:]) {
+			fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 		}
-
-		switch args[1] {
-		case "port":
-			if err := security.SetSSHPort(22); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset SSH port: %v", err))
-			} else {
-				fmt.Println("SSH port reset to default (22)")
-				auditLogInfo("SSH port reset to default (22)")
-			}
-
-		case "root-login":
-			if err := security.SetRootLogin(false); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset root login: %v", err))
-			} else {
-				fmt.Println("SSH root-login reset to default (disabled)")
-				auditLogInfo("SSH root-login reset to default")
-			}
-
-		case "password-auth":
-			if err := security.EnablePasswordAuth(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset password auth: %v", err))
-			} else {
-				fmt.Println("SSH password-auth reset to default (enabled)")
-				auditLogInfo("SSH password-auth reset to default")
-			}
-
-		case "listen-address":
-			if err := security.ResetSSHListenAddress(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset SSH listen address: %v", err))
-			} else {
-				fmt.Println("SSH listen-address reset to default (0.0.0.0, ::)")
-				auditLogInfo("SSH listen-address reset to default")
-			}
-
-		case "key":
-			if len(args) < 3 {
-				fmt.Println("Usage: delete service ssh key <username>")
-				return
-			}
-			username := args[2]
-			if err := security.DeleteSSHKey(username); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to delete SSH key for %s: %v", username, err))
-			} else {
-				fmt.Printf("SSH keys deleted for user '%s'\n", username)
-				auditLogInfo(fmt.Sprintf("Deleted SSH keys for user: %s", username))
-			}
-
-		default:
-			fmt.Printf("unknown input '%s?'\n", args[1])
+		return
+	case args[0] == "ssh" && len(args) == 2 && args[1] == "port":
+		err = security.SetSSHPort(22)
+	case args[0] == "ssh" && len(args) == 2 && args[1] == "rate-limit":
+		err = security.SetSSHRateLimit(security.DefaultSSHRateLimit)
+	case args[0] == "ssh" && len(args) == 2 && args[1] == "root-login":
+		err = security.SetRootLogin(false)
+	case args[0] == "ssh" && len(args) == 2 && args[1] == "password-auth":
+		err = security.EnablePasswordAuth()
+	case args[0] == "ssh" && len(args) <= 3 && len(args) >= 2 && args[1] == "listen-address":
+		address := ""
+		if len(args) == 3 {
+			address = args[2]
 		}
-
-	case "snmp":
-		if len(args) < 2 {
-			if err := snmp.DisableSNMP(); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to disable SNMP: %v", err))
-			} else {
-				fmt.Println("SNMP service disabled")
-				auditLogInfo("SNMP service disabled")
-			}
-			return
+		err = security.RemoveListenAddress(address)
+	case args[0] == "ssh":
+		fmt.Println("Usage: delete service ssh <listen-address [<IP>]|password-auth|port|rate-limit|root-login>")
+		return
+	case args[0] == "snmp" && len(args) == 1:
+		err = snmp.DeleteCommunity()
+		if err == nil {
+			err = snmp.SetLocation("")
 		}
-
-		switch args[1] {
-		case "community":
-			if err := snmp.SetCommunity("public"); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset SNMP community: %v", err))
-			} else {
-				fmt.Println("SNMP community reset to default (public)")
-				auditLogInfo("SNMP community reset to default")
-			}
-
-		case "location":
-			if err := snmp.SetLocation(""); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset SNMP location: %v", err))
-			} else {
-				fmt.Println("SNMP location removed")
-				auditLogInfo("SNMP location removed")
-			}
-
-		case "contact":
-			if err := snmp.SetContact(""); err != nil {
-				fmt.Printf("Error: %v\n", err)
-				auditLogError(fmt.Sprintf("Failed to reset SNMP contact: %v", err))
-			} else {
-				fmt.Println("SNMP contact removed")
-				auditLogInfo("SNMP contact removed")
-			}
-
-		default:
-			fmt.Printf("unknown input '%s?'\n", args[1])
+		if err == nil {
+			err = snmp.SetContact("")
 		}
-
+	case args[0] == "snmp" && len(args) == 2 && args[1] == "community":
+		err = snmp.DeleteCommunity()
+	case args[0] == "snmp" && len(args) == 2 && args[1] == "location":
+		err = snmp.SetLocation("")
+	case args[0] == "snmp" && len(args) == 2 && args[1] == "contact":
+		err = snmp.SetContact("")
+	case args[0] == "snmp":
+		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+		return
 	default:
-		fmt.Printf("unknown input '%s?'\n", args[0])
-	}
-}
-
-func handleSecurityShowCommands(args []string) {
-	if len(args) == 0 {
-		fmt.Println()
-		fmt.Println("Security Status")
-
-		status, _ := security.GetFirewallStatus()
-		fmt.Println("Firewall:")
-		for _, line := range strings.Split(status, "\n") {
-			if strings.TrimSpace(line) != "" {
-				fmt.Println("  " + line)
-			}
-		}
-		fmt.Println()
-
-		f2bStatus, _ := security.GetFail2banStatus()
-		fmt.Println("Fail2ban:")
-		for _, line := range strings.Split(f2bStatus, "\n") {
-			if strings.TrimSpace(line) != "" {
-				fmt.Println("  " + line)
-			}
-		}
+		fmt.Printf("unknown input `%s?'\n", args[0])
 		return
 	}
 
-	switch args[0] {
-	case "firewall":
-		if len(args) >= 2 {
-			switch args[1] {
-			case "status":
-				status, err := security.GetFirewallStatus()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Printf("Firewall Status: %s\n", status)
-				}
-
-			case "rules":
-				rules, err := security.ListFirewallRules()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(rules)
-				}
-
-			case "counters":
-				counters, err := security.GetFirewallCounters()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(counters)
-				}
-
-			default:
-				status, _ := security.GetFirewallStatus()
-				fmt.Printf("Firewall Status: %s\n", status)
-			}
-		} else {
-			status, _ := security.GetFirewallStatus()
-			fmt.Printf("Firewall Status: %s\n", status)
-		}
-
-	case "fail2ban":
-		if len(args) >= 2 {
-			switch args[1] {
-			case "status":
-				status, err := security.GetFail2banStatus()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(status)
-				}
-
-			case "banned":
-				banned, err := security.GetBannedIPs()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(banned)
-				}
-
-			default:
-				status, _ := security.GetFail2banStatus()
-				fmt.Println(status)
-			}
-		} else {
-			status, _ := security.GetFail2banStatus()
-			fmt.Println(status)
-		}
-
-	default:
-		fmt.Printf("unknown input '%s?'\n", args[0])
-	}
-}
-
-func handleSecurityDeleteCommands(args []string) {
-	if len(args) == 0 {
-		fmt.Println("Usage: delete security firewall rule <name>")
+	if err != nil {
+		fmt.Printf("error: %v\n", err)
+		auditLogError(fmt.Sprintf("Failed to delete service %s: %v", strings.Join(args, " "), err))
 		return
 	}
-
-	switch args[0] {
-	case "firewall":
-		if len(args) < 3 || args[1] != "rule" {
-			fmt.Println("Usage: delete security firewall rule <name>")
-			return
-		}
-		ruleName := args[2]
-
-		if err := security.DeleteFirewallRule(ruleName); err != nil {
-			fmt.Printf("Error: %v\n", err)
-			auditLogError(fmt.Sprintf("Failed to delete firewall rule %s: %v", ruleName, err))
-		} else {
-			fmt.Printf("Firewall rule '%s' deleted\n", ruleName)
-			auditLogInfo(fmt.Sprintf("Deleted firewall rule: %s", ruleName))
-		}
-
-	default:
-		fmt.Printf("unknown input '%s?'\n", args[0])
-	}
+	auditLogInfo("Reset service " + strings.Join(args, " ") + " to its default")
 }
 
 func handleServiceShowCommands(args []string) {
-	if len(args) == 0 {
-		fmt.Println()
-		fmt.Println("Service Status")
-
-		fmt.Println("SSH Service:")
-		sshCmd := exec.Command("systemctl", "is-active", "ssh-dataplane.service")
-		if sshOutput, err := sshCmd.CombinedOutput(); err == nil && strings.TrimSpace(string(sshOutput)) == "active" {
-			fmt.Println("  Status: active (running in dataplane namespace)")
-		} else {
-			fmt.Println("  Status: inactive")
-		}
+	switch {
+	case len(args) == 0:
 		sshConfig, _ := security.GetSSHConfig()
-		for _, line := range strings.Split(sshConfig, "\n") {
-			if strings.TrimSpace(line) != "" {
-				fmt.Println("  " + line)
-			}
-		}
-		fmt.Println()
-
-		fmt.Println("SNMP Service:")
-		snmpCmd := exec.Command("systemctl", "is-active", "snmpd-dataplane.service")
-		if snmpOutput, err := snmpCmd.CombinedOutput(); err == nil && strings.TrimSpace(string(snmpOutput)) == "active" {
-			fmt.Println("  Status: active (running in dataplane namespace)")
-			snmpConfig, _ := snmp.GetSNMPConfig()
-			for _, line := range strings.Split(snmpConfig, "\n") {
-				if strings.TrimSpace(line) != "" {
-					fmt.Println("  " + line)
-				}
-			}
-		} else {
-			fmt.Println("  Status: inactive (disabled)")
-		}
-		fmt.Println()
-		return
-	}
-
-	switch args[0] {
-	case "ssh":
-		config, err := security.GetSSHConfig()
+		fmt.Print(sshConfig)
+		fmt.Print(security.TelnetStatus())
+		fmt.Print(snmp.Status())
+	case args[0] == "telnet" && len(args) == 1:
+		fmt.Print(security.TelnetStatus())
+	case args[0] == "ssh" && len(args) == 1:
+		sshConfig, err := security.GetSSHConfig()
 		if err != nil {
-			fmt.Printf("Error: %v\n", err)
-		} else {
-			fmt.Println(config)
+			fmt.Printf("error: %v\n", err)
+			return
 		}
-
-	case "snmp":
-		if len(args) >= 2 {
-			switch args[1] {
-			case "status":
-				status, err := snmp.GetSNMPStatus()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(status)
-				}
-			case "config":
-				config, err := snmp.GetSNMPConfig()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(config)
-				}
-			case "statistics":
-				stats, err := snmp.GetStatistics()
-				if err != nil {
-					fmt.Printf("Error: %v\n", err)
-				} else {
-					fmt.Println(stats)
-				}
-			default:
-				status, _ := snmp.GetSNMPStatus()
-				fmt.Println(status)
-			}
-		} else {
-			status, err := snmp.GetSNMPStatus()
-			if err != nil {
-				fmt.Printf("Error: %v\n", err)
-			} else {
-				fmt.Println(status)
-			}
+		fmt.Print(sshConfig)
+	case args[0] == "snmp" && len(args) == 1:
+		fmt.Print(snmp.Status())
+	case args[0] == "snmp" && len(args) == 2 && args[1] == "statistics":
+		stats, err := snmp.Statistics()
+		if err != nil {
+			fmt.Printf("error: %v\n", err)
+			return
 		}
-
+		fmt.Print(stats)
 	default:
-		fmt.Printf("unknown input '%s?'\n", args[0])
+		fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
 	}
 }

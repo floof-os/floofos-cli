@@ -67,6 +67,7 @@ prefixes:
 local-communities:
   - "142264:100:1"
 rpki-enable: true
+default-route: false
 kernel:
   accept4:
     - OSPF4
@@ -307,6 +308,184 @@ func TestNeighborInterfaceZoneIsQuotedForBIRD(t *testing.T) {
 	want := []string{"203.0.113.1", "fe80::1%'ge-1-0.100'", "169.254.0.1"}
 	if got := parsed.Peers["UP1"].Neighbors; !reflect.DeepEqual(got, want) {
 		t.Fatalf("neighbors = %q, want %q", got, want)
+	}
+}
+
+func TestBMPStationsRenderWithImportTables(t *testing.T) {
+	rendered := renderStatements(t, basePeer+`
+set protocols bgp peer-group TRANSIT import table enable
+set protocols bgp peer UP1 peer-group TRANSIT
+set routing-options bmp station collector address 2a01:4f8:10a:3c21::2
+set routing-options bmp station collector port 45678
+set routing-options bmp station collector monitoring pre-policy
+set routing-options bmp station akvorado address 198.15.25.5
+set routing-options bmp station akvorado port 10179
+set routing-options bmp station akvorado local-address 192.0.2.1
+set routing-options bmp station akvorado tx-buffer-limit 64
+`, "R1")
+
+	var parsed struct {
+		GlobalConfig string `yaml:"global-config"`
+		Templates    map[string]struct {
+			ImportTable *bool `yaml:"import-table"`
+		} `yaml:"templates"`
+	}
+	if err := yaml.Unmarshal([]byte(rendered.Pathvector), &parsed); err != nil {
+		t.Fatal(err)
+	}
+
+	want := `protocol bmp floofos_bmp_akvorado {
+  station address ip 198.15.25.5 port 10179;
+  local address 192.0.2.1;
+  system name "R1";
+  system description "FloofOS";
+  monitoring rib in post_policy;
+  tx buffer limit 64;
+}
+protocol bmp floofos_bmp_collector {
+  station address ip 2a01:4f8:10a:3c21::2 port 45678;
+  system name "R1";
+  system description "FloofOS";
+  monitoring rib in pre_policy;
+}
+`
+	if !strings.Contains(parsed.GlobalConfig, want) {
+		t.Fatalf("global-config\n--- got\n%s--- want\n%s", parsed.GlobalConfig, want)
+	}
+	if table := parsed.Templates["TRANSIT"].ImportTable; table == nil || !*table {
+		t.Fatalf("templates.TRANSIT.import-table = %v, want true", table)
+	}
+}
+
+type renderedPeer struct {
+	Prepends          *int   `yaml:"prepends"`
+	PrependPath       []int  `yaml:"prepend-path"`
+	PreExport         string `yaml:"pre-export"`
+	PreImportFilter   string `yaml:"pre-import-filter"`
+	PreImportAccept   string `yaml:"pre-import-accept"`
+	RemovePrivateASNs *bool  `yaml:"remove-private-asns"`
+}
+
+func renderedPeers(t *testing.T, rendered *Rendered) map[string]renderedPeer {
+	t.Helper()
+	var parsed struct {
+		Peers map[string]renderedPeer `yaml:"peers"`
+	}
+	if err := yaml.Unmarshal([]byte(rendered.Pathvector), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Peers
+}
+
+func TestExportCommunityRemovalRunsAfterActionCommunities(t *testing.T) {
+	rendered := renderStatements(t, basePeer+
+		"set protocols bgp peer UP1 export action-community local-as:peer-as:9 reject\n"+
+		"set protocols bgp peer UP1 export community remove 65000:100\n"+
+		"set protocols bgp peer UP1 export community remove 65000:1:2\n"+
+		"set protocols bgp peer UP1 export community remove-all 65000", "R1")
+
+	want := "if (ASN, 174, 9) ~ bgp_large_community then reject;\n" +
+		"bgp_community.delete([ (65000, 100), (65000, *) ]);\n" +
+		"bgp_large_community.delete([ (65000, 1, 2), (65000, *, *) ]);\n"
+	if got := renderedPeers(t, rendered)["UP1"].PreExport; got != want {
+		t.Fatalf("pre-export\n--- got\n%s--- want\n%s", got, want)
+	}
+}
+
+func TestPrependsUseTheSessionLocalAS(t *testing.T) {
+	rendered := renderStatements(t, basePeer+
+		"set protocols bgp peer-group TRANSIT export prepend 2\n"+
+		"set protocols bgp peer UP1 peer-group TRANSIT\n"+
+		"set protocols bgp peer UP1 session local-as 64999\n"+
+		"set protocols bgp peer UP1 export prepend-as 65100\n"+
+		"set protocols bgp peer UP1 export action-community local-as:peer-as:1 prepend 1\n"+
+		"set protocols bgp peer UP2 peer-group TRANSIT\n"+
+		"set protocols bgp peer UP2 remote-as 3356\n"+
+		"set protocols bgp peer UP2 neighbor 203.0.113.5", "R1")
+	peers := renderedPeers(t, rendered)
+
+	up1 := peers["UP1"]
+	if up1.Prepends == nil || *up1.Prepends != 0 || !reflect.DeepEqual(up1.PrependPath, []int{64999, 64999, 65100}) {
+		t.Fatalf("UP1 prepends %v, prepend-path %v", up1.Prepends, up1.PrependPath)
+	}
+	if !strings.Contains(up1.PreExport, "then bgp_path.prepend(64999);") {
+		t.Fatalf("UP1 pre-export does not prepend the local AS:\n%s", up1.PreExport)
+	}
+	if up2 := peers["UP2"]; up2.Prepends != nil || up2.PrependPath != nil {
+		t.Fatalf("UP2 must keep the peer-group prepends, got %v %v", up2.Prepends, up2.PrependPath)
+	}
+}
+
+func TestPrivatePrependsAreNotStrippedByRemovePrivateAS(t *testing.T) {
+	action := "set protocols bgp peer UP1 export action-community local-as:peer-as:3 prepend 2\n"
+
+	private := renderedPeers(t, renderStatements(t, basePeer+action, "R1"))["UP1"]
+	want := "remove_private_asns();\nif (ASN, 174, 3) ~ bgp_large_community then { bgp_path.prepend(ASN); bgp_path.prepend(ASN); }\n"
+	if private.RemovePrivateASNs == nil || *private.RemovePrivateASNs || private.PreExport != want {
+		t.Fatalf("private ASN: remove-private-asns %v, pre-export\n%s", private.RemovePrivateASNs, private.PreExport)
+	}
+
+	for name, text := range map[string]string{
+		"public asn":    strings.Replace(basePeer, "asn 65000", "asn 142264", 1) + action,
+		"removal off":   basePeer + "set protocols bgp peer UP1 export remove-private-as disable\n" + action,
+		"public local":  basePeer + "set protocols bgp peer UP1 session local-as 142264\n" + action,
+		"no prepending": basePeer + "set protocols bgp peer UP1 export action-community local-as:peer-as:9 reject\n",
+	} {
+		peer := renderedPeers(t, renderStatements(t, text, "R1"))["UP1"]
+		if strings.Contains(peer.PreExport, "remove_private_asns();") || name != "removal off" && peer.RemovePrivateASNs != nil {
+			t.Errorf("%s: unexpected early removal, remove-private-asns %v, pre-export\n%s", name, peer.RemovePrivateASNs, peer.PreExport)
+		}
+	}
+}
+
+func TestPrefixParametersRenderPerPrefixActions(t *testing.T) {
+	rendered := renderStatements(t, basePeer+`
+set protocols bgp peer-group TRANSIT export only-announce 198.51.100.0/24
+set protocols bgp peer-group TRANSIT hook pre-import-accept "bgp_community.add((65000, 9));"
+set protocols bgp peer UP1 peer-group TRANSIT
+set protocols bgp peer UP1 export only-announce 203.0.113.0/24 orlonger prepend 3
+set protocols bgp peer UP1 export only-announce 203.0.113.128/25 prepend 1
+set protocols bgp peer UP1 export only-announce 203.0.113.0/24 orlonger med 50
+set protocols bgp peer UP1 export dont-announce as-path 64496
+set protocols bgp peer UP1 import only-receive 192.0.2.0/24 orlonger local-pref 150
+set protocols bgp peer UP1 import only-receive 192.0.2.0/24 local-pref 200
+set protocols bgp peer UP1 import dont-receive community 65000:666
+set protocols bgp peer UP1 import dont-receive community 65000:1:2
+set protocols bgp peer UP1 import dont-receive as-path 64496
+set protocols bgp peer UP1 import dont-receive as-path 64497
+`, "R1")
+	peer := renderedPeers(t, rendered)["UP1"]
+
+	export := "if bgp_path ~ [ 64496 ] then reject;\n" +
+		"if net.type = NET_IP4 && !(net ~ [ 198.51.100.0/24, 203.0.113.0/24+, 203.0.113.128/25 ]) then reject;\n" +
+		"if net.type = NET_IP6 then reject;\n" +
+		"remove_private_asns();\n" +
+		"if net.type = NET_IP4 && net ~ [ 203.0.113.128/25 ] then { bgp_path.prepend(ASN); }\n" +
+		"else if net.type = NET_IP4 && net ~ [ 203.0.113.0/24+ ] then { bgp_path.prepend(ASN); bgp_path.prepend(ASN); bgp_path.prepend(ASN); }\n" +
+		"if net.type = NET_IP4 && net ~ [ 203.0.113.0/24+ ] then bgp_med = 50;\n"
+	importFilter := "if (65000, 666) ~ bgp_community then _reject(\"dont-receive community\");\n" +
+		"if (65000, 1, 2) ~ bgp_large_community then _reject(\"dont-receive community\");\n" +
+		"if bgp_path ~ [ 64496, 64497 ] then _reject(\"dont-receive as-path\");\n" +
+		"if net.type = NET_IP4 && !(net ~ [ 192.0.2.0/24+, 192.0.2.0/24 ]) then _reject(\"only-receive\");\n" +
+		"if net.type = NET_IP6 then _reject(\"only-receive\");\n"
+	importAccept := "if net.type = NET_IP4 && net ~ [ 192.0.2.0/24 ] then bgp_local_pref = 200;\n" +
+		"else if net.type = NET_IP4 && net ~ [ 192.0.2.0/24+ ] then bgp_local_pref = 150;\n" +
+		"bgp_community.add((65000, 9));\n"
+
+	for _, check := range []struct{ name, got, want string }{
+		{"pre-export", peer.PreExport, export},
+		{"pre-import-filter", peer.PreImportFilter, importFilter},
+		{"pre-import-accept", peer.PreImportAccept, importAccept},
+	} {
+		if check.got != check.want {
+			t.Errorf("%s\n--- got\n%s--- want\n%s", check.name, check.got, check.want)
+		}
+	}
+	if peer.RemovePrivateASNs == nil || *peer.RemovePrivateASNs {
+		t.Errorf("a private ASN with per-prefix prepends needs remove-private-asns false, got %v", peer.RemovePrivateASNs)
+	}
+	if strings.Contains(rendered.Pathvector, "TRANSIT:\n    pre-import-accept") {
+		t.Errorf("pre-import-accept must be written per peer, not in the template:\n%s", rendered.Pathvector)
 	}
 }
 
