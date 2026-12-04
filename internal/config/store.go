@@ -40,6 +40,9 @@ func NewSession(path string) *Session {
 }
 
 func (s *Session) Begin(active []string) {
+	if s.open {
+		s.candidate = Rebase(s.active, s.candidate, active)
+	}
 	s.active = append([]string{}, active...)
 
 	if !s.open {
@@ -135,8 +138,12 @@ func (s *Session) load() {
 		return
 	}
 
-	if len(stored.Candidate) > 0 {
-		s.candidate = stored.Candidate
+	if len(stored.Candidate) == 0 {
+		return
+	}
+	candidate := Rebase(stored.Active, stored.Candidate, s.active)
+	if len(Diff(s.active, candidate)) > 0 {
+		s.candidate = candidate
 		s.inherited = true
 	}
 }

@@ -160,7 +160,10 @@ func parseBFDSessions(output string) []bfdSession {
 func birdProtocolState(name string) string {
 	output, err := executeBIRDRaw("show protocols " + name)
 	if err != nil {
-		return "-"
+		if strings.Contains(output, "No protocols match") {
+			return "not configured"
+		}
+		return "BIRD not running"
 	}
 	for _, line := range birdLines(output) {
 		fields := strings.Fields(line)
@@ -172,7 +175,7 @@ func birdProtocolState(name string) string {
 			return state
 		}
 	}
-	return "-"
+	return "not configured"
 }
 
 func ospfProtocol(family string) (string, string) {

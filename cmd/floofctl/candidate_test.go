@@ -12,8 +12,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/floof-os/floofos-cli/internal/config"
 	"github.com/floof-os/floofos-cli/internal/security"
@@ -349,5 +351,165 @@ func TestSystemZoneFallsBackWhenTheFileIsMissing(t *testing.T) {
 
 	if systemZone() == nil {
 		t.Fatal("systemZone() must never return nil")
+	}
+}
+
+func useTestCommitGeneration(t *testing.T) func() {
+	t.Helper()
+	previousPath, previousGeneration := commitGenerationPath, sessionGeneration
+	previousChrony := chronyConfigFiles
+	t.Cleanup(func() {
+		commitGenerationPath, sessionGeneration = previousPath, previousGeneration
+		chronyConfigFiles = previousChrony
+	})
+
+	scratch := t.TempDir()
+	commitGenerationPath = filepath.Join(scratch, "0")
+	chronyConfigFiles = []string{filepath.Join(scratch, "chrony.conf")}
+	if err := os.Mkdir(commitGenerationPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().Add(-time.Hour)
+	return func() {
+		stamp = stamp.Add(time.Minute)
+		os.Chtimes(commitGenerationPath, stamp, stamp)
+	}
+}
+
+func TestCommitsFromOtherSessionsAreFollowed(t *testing.T) {
+	newTestSession(t, nil)
+	commitElsewhere := useTestCommitGeneration(t)
+	os.WriteFile(chronyConfigFiles[0], []byte("server 192.0.2.10 iburst\n"), 0644)
+	configSession.Begin(renderRunningConfig())
+	sessionGeneration = commitGeneration()
+
+	os.WriteFile(chronyConfigFiles[0], []byte("server 192.0.2.10 iburst\nserver 192.0.2.11 iburst\n"), 0644)
+	commitElsewhere()
+	output := captureOutput(func() { stageConfigStatement("set system ntp server 192.0.2.12") })
+	if strings.Contains(output, "warning") || configSession.Compare() != "+  set system ntp server 192.0.2.12\n" {
+		t.Fatalf("a session without own changes must silently follow the new commit:\n%s%s", output, configSession.Compare())
+	}
+
+	os.WriteFile(chronyConfigFiles[0], []byte("server 192.0.2.11 iburst\n"), 0644)
+	commitElsewhere()
+	output = captureOutput(func() { executeFloofOS("commit") })
+	if !strings.Contains(output, "another commit changed the configuration") || !strings.Contains(output, "commit stopped") {
+		t.Fatalf("a commit on top of another commit must stop for a review:\n%s", output)
+	}
+	if compare := captureOutput(func() { showCompare() }); strings.Contains(compare, "192.0.2.10") || !strings.Contains(compare, "192.0.2.12") {
+		t.Fatalf("the commit confirmed restore or another user's commit must not come back as a change of ours:\n%s", compare)
+	}
+}
+
+func TestLeavingConfigurationModeCleanlyForgetsTheCandidate(t *testing.T) {
+	newTestSession(t, []string{"set system ntp server 192.0.2.10"})
+	hasUnsavedChanges = false
+	captureOutput(leaveConfigurationMode)
+	if configSession.Open() {
+		t.Fatal("a configuration session without changes must be closed when leaving configuration mode")
+	}
+
+	configSession.Begin([]string{"set system ntp server 192.0.2.11"})
+	if configSession.Count() != 0 {
+		t.Fatalf("configure after a commit elsewhere must start from the running config:\n%s", configSession.Compare())
+	}
+}
+
+func TestAFailedCommitIsComparedWithWhatTheSystemHas(t *testing.T) {
+	newTestSession(t, nil)
+	useTestCommitGeneration(t)
+	useTestTailFiles(t)
+	fake := useFakeDataplane(t)
+	fake.fail["set interface state wg9 up"] = "set interface state: unknown interface `wg9'"
+
+	stageConfigStatement("set system ntp server 192.0.2.10")
+	stageConfigStatement("set interface state wg9 up")
+	os.WriteFile(chronyConfigFiles[0], []byte("server 192.0.2.10 iburst\n"), 0644)
+	if applied := captureOutput(func() { applyCandidate() }); !strings.Contains(applied, "statements failed") {
+		t.Fatalf("the commit must fail:\n%s", applied)
+	}
+	if got := configSession.Compare(); got != "+  set interface state wg9 up\n" {
+		t.Fatalf("the NTP server already reached chrony.conf, only what the system lacks may stay pending:\n%s", got)
+	}
+
+	configSession.Discard()
+	if got := strings.Join(configSession.Candidate(), "|"); !strings.Contains(got, "set system ntp server 192.0.2.10") {
+		t.Fatalf("rollback 0 after a failed commit must keep what was applied, so it can be deleted: %q", got)
+	}
+}
+
+func TestRollbackHelpListsTheCommitPoints(t *testing.T) {
+	newTestSession(t, nil)
+	previous := rollbackDir
+	t.Cleanup(func() { rollbackDir = previous })
+	rollbackDir = t.TempDir()
+	for index, comment := range []string{"BGP AS205018", ""} {
+		point := filepath.Join(rollbackDir, strconv.Itoa(index))
+		os.Mkdir(point, 0755)
+		os.WriteFile(point+".user", []byte("floofos"), 0644)
+		if comment != "" {
+			os.WriteFile(point+".comment", []byte(comment), 0644)
+		}
+	}
+
+	output := captureOutput(func() { showHelp("rollback ?") })
+	for _, want := range []string{"<cr>", "0 ", "by floofos, BGP AS205018", "1 "} {
+		if !strings.Contains(output, want) {
+			t.Errorf("rollback ? must list the commit points, missing %q:\n%s", want, output)
+		}
+	}
+}
+
+func TestRollbackLoadsAnEarlierCommitIntoTheCandidate(t *testing.T) {
+	newTestSession(t, []string{"set hostname CORE-ROUTER-JKT", "set interface state ge-1-0 up", "set system ntp server 192.0.2.10"})
+	useTestTailFiles(t)
+	previousDir, previousVppcfg := rollbackDir, vppcfgConfigFile
+	t.Cleanup(func() { rollbackDir, vppcfgConfigFile, pendingVPPRestore = previousDir, previousVppcfg, "" })
+	rollbackDir = t.TempDir()
+	vppcfgConfigFile = filepath.Join(t.TempDir(), "vppcfg.vpp")
+	os.WriteFile(vppcfgConfigFile, []byte("lcp create ge-1-0 host-if ge-1-0\n"), 0644)
+
+	point := filepath.Join(rollbackDir, "3")
+	os.MkdirAll(point, 0755)
+	os.WriteFile(filepath.Join(point, "running.conf"), []byte("set hostname EDGE-OLD\nset system ntp server 192.0.2.99\nset interface state ge-1-0 down\n"), 0600)
+
+	output := captureOutput(func() { executeFloofOS("rollback 3") })
+	want := "-  set hostname CORE-ROUTER-JKT\n+  set hostname EDGE-OLD\n-  set system ntp server 192.0.2.10\n+  set system ntp server 192.0.2.99\n"
+	if got := configSession.Compare(); got != want || !strings.Contains(output, "load complete") || pendingVPPRestore != "" {
+		t.Fatalf("rollback 3 must only load the candidate, got:\n%s\noutput:\n%s", got, output)
+	}
+	if data, _ := os.ReadFile(vppcfgConfigFile); string(data) != "lcp create ge-1-0 host-if ge-1-0\n" {
+		t.Fatal("nothing may be written before commit")
+	}
+
+	captureOutput(func() { executeFloofOS("rollback 0") })
+	if configSession.Count() != 0 {
+		t.Fatalf("rollback 0 must discard a loaded rollback:\n%s", configSession.Compare())
+	}
+
+	os.WriteFile(filepath.Join(point, "vppcfg.vpp"), []byte("lcp create ge-1-0 host-if ge-1-0\ncreate loopback interface instance 0\n"), 0644)
+	output = captureOutput(func() { executeFloofOS("rollback 3") })
+	if pendingVPPRestore != point || !strings.Contains(output, "commit loads it for the next reboot") || !strings.Contains(captureOutput(showCompare), "#  interface configuration of") {
+		t.Fatalf("a different interface configuration must wait for commit:\n%s", output)
+	}
+	loadPendingVPPRestore()
+	if data, _ := os.ReadFile(vppcfgConfigFile); !strings.Contains(string(data), "create loopback interface instance 0") || !vppRestorePending() {
+		t.Fatalf("commit must load the interface configuration for the next reboot: %s", data)
+	}
+}
+
+func TestEveryCommitPointKeepsItsStatements(t *testing.T) {
+	newTestSession(t, nil)
+	previous := rollbackDir
+	t.Cleanup(func() { rollbackDir = previous })
+	rollbackDir = t.TempDir()
+
+	createAutoBackup("first")
+	data, err := os.ReadFile(filepath.Join(rollbackDir, "0", "running.conf"))
+	if err != nil || !strings.Contains(string(data), "set hostname CORE-ROUTER-JKT") {
+		t.Fatalf("running.conf of the commit point: %q %v", data, err)
+	}
+	if info, _ := os.Stat(filepath.Join(rollbackDir, "0", "running.conf")); info.Mode().Perm() != 0600 {
+		t.Fatalf("running.conf holds password hashes, mode %v", info.Mode().Perm())
 	}
 }

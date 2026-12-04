@@ -72,6 +72,13 @@ func TestSessionServiceFollowsTheProcessTree(t *testing.T) {
 	if service, host := sessionService(); service != "telnet" || host != "198.51.100.20" {
 		t.Errorf("telnet session read as %q from %q", service, host)
 	}
+
+	if err := os.WriteFile(login, []byte("/bin/login\x00-h\x00::ffff:127.0.0.1\x00noc1\x00"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, host := sessionService(); host != "127.0.0.1" {
+		t.Errorf("an IPv4 telnet client must not be shown as an IPv4-mapped IPv6 address: %q", host)
+	}
 }
 
 func TestLoginServicesDefaultToConsoleAndSSH(t *testing.T) {

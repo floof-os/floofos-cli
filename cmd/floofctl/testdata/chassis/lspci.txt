@@ -1,0 +1,116 @@
+Slot:	0000:00:00.0
+Class:	Host bridge [0600]
+Vendor:	Intel Corporation [8086]
+Device:	440FX - 82441FX PMC [Natoma] [1237]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Qemu virtual machine [1100]
+Rev:	02
+ProgIf:	00
+
+Slot:	0000:00:01.0
+Class:	ISA bridge [0601]
+Vendor:	Intel Corporation [8086]
+Device:	82371SB PIIX3 ISA [Natoma/Triton II] [7000]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Qemu virtual machine [1100]
+PhySlot:	1
+ProgIf:	00
+
+Slot:	0000:00:01.1
+Class:	IDE interface [0101]
+Vendor:	Intel Corporation [8086]
+Device:	82371SB PIIX3 IDE [Natoma/Triton II] [7010]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Qemu virtual machine [1100]
+PhySlot:	1
+ProgIf:	80
+Driver:	ata_piix
+Module:	ata_piix
+Module:	ata_generic
+
+Slot:	0000:00:01.2
+Class:	USB controller [0c03]
+Vendor:	Intel Corporation [8086]
+Device:	82371SB PIIX3 USB [Natoma/Triton II] [7020]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	QEMU Virtual Machine [1100]
+PhySlot:	1
+Rev:	01
+ProgIf:	00
+Driver:	uhci_hcd
+Module:	uhci_hcd
+
+Slot:	0000:00:01.3
+Class:	Bridge [0680]
+Vendor:	Intel Corporation [8086]
+Device:	82371AB/EB/MB PIIX4 ACPI [7113]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Qemu virtual machine [1100]
+PhySlot:	1
+Rev:	03
+ProgIf:	00
+Driver:	piix4_smbus
+Module:	i2c_piix4
+
+Slot:	0000:00:02.0
+Class:	VGA compatible controller [0300]
+Vendor:	Vendor [1234]
+Device:	Device [1111]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Device [1100]
+Rev:	02
+ProgIf:	00
+Driver:	bochs-drm
+Module:	bochs
+
+Slot:	0000:00:03.0
+Class:	Unclassified device [00ff]
+Vendor:	Red Hat, Inc. [1af4]
+Device:	Virtio memory balloon [1002]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Virtio memory balloon [0005]
+PhySlot:	3
+ProgIf:	00
+Driver:	virtio-pci
+Module:	virtio_pci
+
+Slot:	0000:00:05.0
+Class:	PCI bridge [0604]
+Vendor:	Red Hat, Inc. [1b36]
+Device:	QEMU PCI-PCI bridge [0001]
+ProgIf:	00
+
+Slot:	0000:00:12.0
+Class:	Ethernet controller [0200]
+Vendor:	Red Hat, Inc. [1af4]
+Device:	Virtio network device [1000]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Virtio network device [0001]
+PhySlot:	18
+ProgIf:	00
+Driver:	uio_pci_generic
+Module:	virtio_pci
+
+Slot:	0000:00:1e.0
+Class:	PCI bridge [0604]
+Vendor:	Red Hat, Inc. [1b36]
+Device:	QEMU PCI-PCI bridge [0001]
+ProgIf:	00
+
+Slot:	0000:00:1f.0
+Class:	PCI bridge [0604]
+Vendor:	Red Hat, Inc. [1b36]
+Device:	QEMU PCI-PCI bridge [0001]
+ProgIf:	00
+
+Slot:	0000:01:01.0
+Class:	SCSI storage controller [0100]
+Vendor:	Red Hat, Inc. [1af4]
+Device:	Virtio SCSI [1004]
+SVendor:	Red Hat, Inc. [1af4]
+SDevice:	Virtio SCSI [0008]
+PhySlot:	1-2
+ProgIf:	00
+Driver:	virtio-pci
+Module:	virtio_pci
+

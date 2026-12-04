@@ -89,7 +89,7 @@ func GetTelnetRateLimit() int {
 	return readFirewallSettings().TelnetRateLimit
 }
 
-func checkRateLimit(limit int) error {
+func CheckRateLimit(limit int) error {
 	if limit < 1 || limit > 1000 {
 		return fmt.Errorf("rate limit must be between 1 and 1000 connections per minute")
 	}
@@ -97,7 +97,7 @@ func checkRateLimit(limit int) error {
 }
 
 func SetSSHRateLimit(limit int) error {
-	if err := checkRateLimit(limit); err != nil {
+	if err := CheckRateLimit(limit); err != nil {
 		return err
 	}
 
@@ -107,7 +107,7 @@ func SetSSHRateLimit(limit int) error {
 }
 
 func SetTelnetRateLimit(limit int) error {
-	if err := checkRateLimit(limit); err != nil {
+	if err := CheckRateLimit(limit); err != nil {
 		return err
 	}
 

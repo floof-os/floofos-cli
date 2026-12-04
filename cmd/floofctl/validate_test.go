@@ -233,3 +233,64 @@ func TestDeniedShellAccessPrintsRefusalAndStaysInCLI(t *testing.T) {
 		t.Fatalf("an operator reached the shell: %q", output)
 	}
 }
+
+func TestSystemValuesAreCheckedWhenTyped(t *testing.T) {
+	newTestSession(t, nil)
+	for _, statement := range []string{
+		"set system name-server abc",
+		"set system name-server fe80::1%ge-1-0",
+		"set system ntp server bad_host!",
+		"set system time-zone Mars/Olympus",
+		"set system login protection max-retry 0",
+		"set system login protection ban-time abc",
+		"set system login protection find-time 99999999",
+		"set system logging host 300.1.1.1",
+		"set system logging host 192.0.2.50 port 70000",
+		"set system logging host 192.0.2.50 transport sctp",
+		"set system logging host 192.0.2.50 severity loud",
+		"set system logging host 192.0.2.50 source-address nowhere",
+		"set service ssh port 70000",
+		"set service ssh rate-limit 0",
+		"set service ssh listen-address fe80::1%ge-1-0",
+		"set service telnet port 0",
+		"set service telnet rate-limit 5000",
+		"set service telnet listen-address nowhere",
+	} {
+		output := captureOutput(func() { stageConfigStatement(statement) })
+		if configSession.Count() != 0 || !strings.Contains(output, "invalid") && !strings.Contains(output, "must be between") && !strings.Contains(output, "unknown timezone") {
+			t.Errorf("%q must be refused when typed, not at commit:\n%s", statement, output)
+		}
+	}
+
+	for _, statement := range []string{
+		"set system name-server 2606:4700:4700::1111",
+		"set system ntp server time.cloudflare.com",
+		"set system login protection ban-time 3600",
+		"set system logging host 192.0.2.50 severity warning",
+		"set service ssh port 2298",
+	} {
+		if output := captureOutput(func() { stageConfigStatement(statement) }); output != "" {
+			t.Errorf("%q is valid:\n%s", statement, output)
+		}
+	}
+}
+
+func TestStagedStatementsCanAlwaysBeDeletedAgain(t *testing.T) {
+	newTestSession(t, nil)
+	configSession.Replace([]string{
+		"set system name-server abc",
+		`set system login user ops1 ssh-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7qRmdw2oKhHLuCzCsse5Fedoks4KwNHa5sPYF+4lq3 ops1@uji"`,
+	})
+
+	for _, statement := range []string{
+		"delete system name-server abc",
+		`delete system login user ops1 ssh-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7qRmdw2oKhHLuCzCsse5Fedoks4KwNHa5sPYF+4lq3 ops1@uji"`,
+	} {
+		if output := captureOutput(func() { stageConfigStatement(statement) }); output != "" {
+			t.Errorf("%q must remove the staged statement:\n%s", statement, output)
+		}
+	}
+	if len(configSession.Candidate()) != 0 {
+		t.Fatalf("candidate still holds %q", configSession.Candidate())
+	}
+}

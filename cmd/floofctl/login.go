@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
@@ -143,6 +144,9 @@ func sessionService() (string, string) {
 			return "telnet", host
 		case "login":
 			host = loginRemoteHost(pid)
+			if address, err := netip.ParseAddr(host); err == nil {
+				host = address.Unmap().String()
+			}
 		}
 		pid = parent
 	}
@@ -866,7 +870,7 @@ func runSingleCommand(line string) int {
 		return 1
 	}
 
-	auditLogCmd(redactSecrets(input))
+	auditLogInput(input)
 	processCommandInstantHelp(input)
 	if lastCommandFailed {
 		return 1

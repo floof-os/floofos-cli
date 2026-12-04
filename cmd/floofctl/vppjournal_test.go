@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/floof-os/floofos-cli/internal/config"
 	"os"
 	"path/filepath"
 	"sort"
@@ -91,6 +92,10 @@ func (f *fakeDataplane) run(args ...string) string {
 		var index int
 		fmt.Sscanf(args[3], "%d", &index)
 		delete(f.peers, index)
+	case strings.HasPrefix(command, "create interface memif "):
+		f.interfaces["memif0/"+tokenAfter(args, "id", "0")] = true
+	case strings.HasPrefix(command, "delete interface memif "):
+		delete(f.interfaces, args[3])
 	case strings.HasPrefix(command, "create gre tunnel ") && !hasToken(args, "del"):
 		f.interfaces[fmt.Sprintf("gre%d", len(f.interfaces))] = true
 	}
@@ -387,5 +392,55 @@ func TestRestoredInterfaceConfigWaitsForTheReboot(t *testing.T) {
 	markVPPRestore()
 	if !vppRestorePending() || len(pendingVPPChanges) != 0 {
 		t.Fatal("a restore must be marked for the next commit and drop the commands typed before it")
+	}
+}
+
+func TestCommitBringsLoopbacksUpLikeVppcfgDoes(t *testing.T) {
+	newTestSession(t, nil)
+	useTestTailFiles(t)
+	fake := useFakeDataplane(t)
+	fake.interfaces["loop0"] = true
+
+	output := captureOutput(func() { raiseLoopbacks(nil) })
+	if !hasCommand(fake.commands, "set interface state loop0 up") || output != "" {
+		t.Fatalf("a loopback vppcfg saves as up must come up at commit, ran %v:\n%s", fake.commands, output)
+	}
+
+	fake.commands = nil
+	output = captureOutput(func() {
+		raiseLoopbacks([]config.Change{{Kind: config.ChangeAdded, New: "set interface state loop0 down"}})
+	})
+	if !strings.Contains(output, "loop0 stays up") {
+		t.Fatalf("taking a loopback down must explain that vppcfg keeps it up:\n%s", output)
+	}
+}
+
+func hasCommand(commands []string, want string) bool {
+	for _, command := range commands {
+		if command == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDeletedMemifInterfacesLeaveTheJournal(t *testing.T) {
+	newTestSession(t, nil)
+	useTestTailFiles(t)
+	useFakeDataplane(t)
+
+	commit := func(lines ...string) []string {
+		runVPPLines(t, lines...)
+		captureOutput(func() { applyCandidate() })
+		configSession.Committed(configSession.Candidate())
+		journal, _ := savedTail(t)
+		return journal
+	}
+
+	if journal := commit("create interface memif id 7 master", "set interface state memif0/7 up"); strings.Join(journal, "|") != "create interface memif id 7 master|set interface state memif0/7 up" {
+		t.Fatalf("journal: %v", journal)
+	}
+	if journal := commit("delete interface memif memif0/7"); len(journal) != 0 {
+		t.Fatalf("a deleted memif must not be created again at boot: %v", journal)
 	}
 }

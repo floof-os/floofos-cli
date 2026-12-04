@@ -289,9 +289,16 @@ func LoginProtectionStatus() string {
 	return out.String()
 }
 
-func checkProtectionValue(value, low, high int, name string) error {
-	if value < low || value > high {
-		return fmt.Errorf("%s must be between %d and %d", name, low, high)
+var protectionRanges = map[string][2]int{
+	"max-retry": {1, 100},
+	"ban-time":  {60, 604800},
+	"find-time": {60, 86400},
+}
+
+func CheckProtectionValue(name string, value int) error {
+	limits, known := protectionRanges[name]
+	if known && (value < limits[0] || value > limits[1]) {
+		return fmt.Errorf("%s must be between %d and %d", name, limits[0], limits[1])
 	}
 	return nil
 }
@@ -309,21 +316,21 @@ func updateFail2ban(update func(*fail2banSettings)) error {
 }
 
 func SetMaxRetry(maxRetry int) error {
-	if err := checkProtectionValue(maxRetry, 1, 100, "max-retry"); err != nil {
+	if err := CheckProtectionValue("max-retry", maxRetry); err != nil {
 		return err
 	}
 	return updateFail2ban(func(settings *fail2banSettings) { settings.MaxRetry = maxRetry })
 }
 
 func SetBanTime(bantime int) error {
-	if err := checkProtectionValue(bantime, 60, 604800, "ban-time"); err != nil {
+	if err := CheckProtectionValue("ban-time", bantime); err != nil {
 		return err
 	}
 	return updateFail2ban(func(settings *fail2banSettings) { settings.BanTime = bantime })
 }
 
 func SetFindTime(findtime int) error {
-	if err := checkProtectionValue(findtime, 60, 86400, "find-time"); err != nil {
+	if err := CheckProtectionValue("find-time", findtime); err != nil {
 		return err
 	}
 	return updateFail2ban(func(settings *fail2banSettings) { settings.FindTime = findtime })

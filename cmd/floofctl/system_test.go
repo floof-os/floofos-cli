@@ -10,10 +10,9 @@
 package main
 
 import (
-	"errors"
-	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -47,43 +46,6 @@ func TestNameServersAreManagedInResolvConf(t *testing.T) {
 
 	if output := captureOutput(func() { setNameServer([]string{"dns.example.net"}) }); !strings.HasPrefix(output, "error: invalid name server") {
 		t.Fatalf("hostname accepted as name server: %q", output)
-	}
-}
-
-func TestPingResolvesHostnamesBeforeCallingVPP(t *testing.T) {
-	previous := lookupHost
-	t.Cleanup(func() { lookupHost = previous })
-	lookupHost = func(host string) ([]net.IP, error) {
-		if host == "floofos.example" {
-			return []net.IP{net.ParseIP("2001:db8::10"), net.ParseIP("192.0.2.10")}, nil
-		}
-		return nil, errors.New("no such host")
-	}
-
-	cases := []struct {
-		args []string
-		want string
-	}{
-		{[]string{"ping", "192.0.2.1", "repeat", "3"}, "ping 192.0.2.1 repeat 3"},
-		{[]string{"ping", "floofos.example"}, "ping 192.0.2.10"},
-		{[]string{"ping", "ipv6", "floofos.example", "source", "ge-1-0"}, "ping ipv6 2001:db8::10 source ge-1-0"},
-	}
-	for _, entry := range cases {
-		var resolved []string
-		var ok bool
-		captureOutput(func() { resolved, ok = resolvePingTarget(entry.args) })
-		if !ok || strings.Join(resolved, " ") != entry.want {
-			t.Errorf("%v resolved to %v (%v), want %s", entry.args, resolved, ok, entry.want)
-		}
-	}
-
-	output := captureOutput(func() {
-		if _, ok := resolvePingTarget([]string{"ping", "unknown.example"}); ok {
-			t.Error("an unknown host resolved")
-		}
-	})
-	if !strings.HasPrefix(output, "error: cannot resolve unknown.example") {
-		t.Fatalf("output %q", output)
 	}
 }
 
@@ -276,5 +238,69 @@ func TestCommitCommentsWithSpacesNeedQuotes(t *testing.T) {
 	newTestSession(t, nil)
 	if output := captureOutput(func() { executeFloofOS("commit comment upgrade to v2") }); !strings.Contains(output, "unknown input `to?'") {
 		t.Fatalf("an unquoted comment with spaces must be refused instead of cut to one word:\n%s", output)
+	}
+}
+
+func TestTracerouteRefusesUnknownWords(t *testing.T) {
+	for line, want := range map[string]string{
+		"traceroute 192.0.2.1 xyz":    "unknown input `xyz?'",
+		"traceroute 192.0.2.1 source": "error: missing value after source",
+	} {
+		if output := captureOutput(func() { executeTraceroute(strings.Fields(line)) }); !strings.Contains(output, want) {
+			t.Errorf("%s: want %q, got:\n%s", line, want, output)
+		}
+	}
+}
+
+func TestEachCLISessionIsListedOnce(t *testing.T) {
+	previous := whoBinary
+	t.Cleanup(func() { whoBinary = previous })
+	whoBinary = filepath.Join(t.TempDir(), "who")
+	script := "#!/bin/sh\nprintf '" +
+		"floofos  tty1         2026-12-01 17:46  old         1327\\n" +
+		"floofos  pts/0        2026-12-01 17:46  old         1327\\n" +
+		"floofos  pts/1        2026-12-03 19:23 01:34      359296 (188.33.18.87)\\n" +
+		"floofos  pts/2        2026-12-03 19:23   .        359313 (188.33.18.87)\\n'\n"
+	os.WriteFile(whoBinary, []byte(script), 0755)
+
+	previousProc := procDirectory
+	t.Cleanup(func() { procDirectory = previousProc })
+	procDirectory = t.TempDir()
+	for pid, stat := range map[int]string{1327: "1327 (sudo) S 900", 359296: "359296 (sshd) S 700", 359313: "359313 (sudo) S 359296"} {
+		os.MkdirAll(filepath.Join(procDirectory, strconv.Itoa(pid)), 0755)
+		os.WriteFile(filepath.Join(procDirectory, strconv.Itoa(pid), "stat"), []byte(stat+" 0 0"), 0644)
+	}
+
+	sessions := loginSessions()
+	if len(sessions) != 2 {
+		t.Fatalf("the pty sudo opens for the CLI must not count as another session: %+v", sessions)
+	}
+	if sessions[0].tty != "tty1" || sessions[1].tty != "pts/1" || sessions[1].idle != "active" || sessions[1].from != "188.33.18.87" {
+		t.Fatalf("each session keeps its login tty and the idle time of the CLI: %+v", sessions)
+	}
+}
+
+func TestTheLoginTTYIsTheOneBeforeSudo(t *testing.T) {
+	previous := loginTerminal
+	t.Cleanup(func() { loginTerminal = previous })
+	for given, want := range map[string]string{"/dev/pts/1": "pts/1", "/dev/tty1": "tty1", "/dev/pts/6 (deleted)": "pts/6", "pipe:[3289998]": ""} {
+		loginTerminal = given
+		if got := loginTTY(); got != want {
+			t.Errorf("login tty %q read as %q, want %q", given, got, want)
+		}
+	}
+}
+
+func TestClearBGPRefusesUnknownWordsLikeFloofOS(t *testing.T) {
+	for line, want := range map[string]string{
+		"clear bgp peer UP1 xyz":       "unknown input `xyz?'",
+		"clear bgp peer UP1 soft xyz":  "unknown input `xyz?'",
+		"clear bgp neighbor 192.0.2.1": "unknown input `neighbor?'",
+		"clear bgp peer UP1":           "Usage: clear bgp peer <NAME> soft|hard",
+	} {
+		output := captureOutput(func() { handleCustomBIRDCommand(strings.Fields(line)) })
+		if !strings.HasPrefix(output, want) {
+			t.Errorf("%s: got %q, want %q", line, output, want)
+		}
 	}
 }

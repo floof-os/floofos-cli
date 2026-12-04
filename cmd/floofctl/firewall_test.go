@@ -389,16 +389,18 @@ func TestFirewallLogIsReadFromTheKernel(t *testing.T) {
 		"2026-11-28T10:00:01+0700 floofos kernel: floofos-drop: IN=ge-1-0 OUT= MAC=00 SRC=198.51.100.9 DST=192.0.2.1 LEN=60 PROTO=TCP SPT=51234 DPT=23 SYN",
 		"2026-11-28T10:00:02+0700 floofos kernel: e1000: link up",
 		"2026-11-28T10:00:05+0700 floofos kernel: floofos-term 20: IN=ge-1-0 OUT= SRC=203.0.113.66 DST=192.0.2.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0",
+		"2026-11-28T10:00:07+0700 floofos kernel: floofos-drop: IN=ge-1-0 OUT= SRC=fe80:0000:0000:0000:020a:f7ff:fe39:29d0 DST=ff02:0000:0000:0000:0000:0000:0000:0001 LEN=80 PROTO=UDP SPT=5678 DPT=5678",
 	}, "\n")
 	rows := firewallLogRows(journal, 50)
 	want := [][]string{
 		{"2026-11-28 10:00:01", "ge-1-0", "198.51.100.9", "192.0.2.1", "TCP", "23", "default-action"},
 		{"2026-11-28 10:00:05", "ge-1-0", "203.0.113.66", "192.0.2.1", "ICMP", "type 8", "term 20"},
+		{"2026-11-28 10:00:07", "ge-1-0", "fe80::20a:f7ff:fe39:29d0", "ff02::1", "UDP", "5678", "default-action"},
 	}
 	if fmt.Sprint(rows) != fmt.Sprint(want) {
 		t.Fatalf("rows\n--- got\n%v\n--- want\n%v", rows, want)
 	}
-	if last := firewallLogRows(journal, 1); len(last) != 1 || last[0][6] != "term 20" {
+	if last := firewallLogRows(journal, 1); len(last) != 1 || last[0][6] != "default-action" {
 		t.Fatalf("last 1: %v", last)
 	}
 }

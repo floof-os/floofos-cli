@@ -213,3 +213,22 @@ transit-a   65000   192.0.2.1     up   120000  12   2026-10-25 03:10:00  Establi
 		t.Fatalf("rpki info was lost: %q", rpki)
 	}
 }
+
+func TestReadOnlyUsersAreOnlyOfferedTheScreenClear(t *testing.T) {
+	newTestSession(t, nil)
+	currentMode = OperationalMode
+	currentUser = &User{Username: "view1", Privilege: PrivilegeViewer}
+
+	output := captureOutput(func() { showHelp("clear ?") })
+	if !strings.Contains(output, "Clear the screen") || strings.Contains(output, "bgp") || strings.Contains(output, "clear interfaces") {
+		t.Fatalf("read-only users may only clear the screen:\n%s", output)
+	}
+	if root := captureOutput(func() { showHelp("?") }); strings.Contains(root, "BGP sessions") {
+		t.Fatalf("the root help must not promise read-only users a BGP clear:\n%s", root)
+	}
+
+	currentUser = &User{Username: "noc1", Privilege: PrivilegeOperator}
+	if output := captureOutput(func() { showHelp("clear ?") }); !strings.Contains(output, "bgp") {
+		t.Fatalf("operators may clear BGP sessions:\n%s", output)
+	}
+}

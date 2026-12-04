@@ -82,3 +82,22 @@ func TestSpeedToStringKeepsTheExactSpeed(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBuiltInLoopbackDoesNotEndTheFirstBoot(t *testing.T) {
+	previous := vppcfgConfigFile
+	t.Cleanup(func() { vppcfgConfigFile = previous })
+	vppcfgConfigFile = filepath.Join(t.TempDir(), "vppcfg.vpp")
+
+	for content, firstBoot := range map[string]bool{
+		"": true,
+		"create loopback interface instance 0\nlcp create loop0 host-if loop0\nset interface state loop0 up\n":     true,
+		"create loopback interface instance 0\nlcp create ge-1-0 host-if ge-1-0\nlcp create loop0 host-if loop0\n": false,
+		"lcp create xe-2-1 host-if xe-2-1\n":            false,
+		"lcp create GigabitEthernet0/12/0 host-if e0\n": false,
+	} {
+		os.WriteFile(vppcfgConfigFile, []byte(content), 0o644)
+		if got := IsFirstBoot(); got != firstBoot {
+			t.Errorf("IsFirstBoot() = %v for:\n%s", got, content)
+		}
+	}
+}

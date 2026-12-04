@@ -11,12 +11,15 @@ package readline
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"golang.org/x/term"
 )
+
+var ErrLogout = errors.New("logout")
 
 type HelpHandler func(line string)
 type CompleteHandler func(line string) []string
@@ -104,6 +107,30 @@ func (r *Readline) Readline() (string, error) {
 	r.historyIndex = len(r.history)
 	tempLine := ""
 
+	historyUp := func() {
+		if r.historyIndex > 0 {
+			if r.historyIndex == len(r.history) {
+				tempLine = string(line)
+			}
+			r.historyIndex--
+			line = []byte(r.history[r.historyIndex])
+			pos = len(line)
+			r.redrawLine(line, pos)
+		}
+	}
+	historyDown := func() {
+		if r.historyIndex < len(r.history) {
+			r.historyIndex++
+			if r.historyIndex == len(r.history) {
+				line = []byte(tempLine)
+			} else {
+				line = []byte(r.history[r.historyIndex])
+			}
+			pos = len(line)
+			r.redrawLine(line, pos)
+		}
+	}
+
 	buf := make([]byte, 4)
 
 	for {
@@ -151,10 +178,24 @@ func (r *Readline) Readline() (string, error) {
 			fmt.Print("^C\r\n")
 			return "", nil
 
+		case 1, 2, 5, 6, 11, 21, 23:
+			line, pos = editLine(line, pos, char)
+			r.redrawLine(line, pos)
+
+		case 12:
+			fmt.Print("\033[H\033[2J")
+			r.redrawLine(line, pos)
+
+		case 16:
+			historyUp()
+
+		case 14:
+			historyDown()
+
 		case 4:
 			if len(line) == 0 {
 				fmt.Print("\r\n")
-				return "", fmt.Errorf("EOF")
+				return "", ErrLogout
 			}
 
 		case 9:
@@ -230,29 +271,23 @@ func (r *Readline) Readline() (string, error) {
 
 		case 27:
 			n, _ := os.Stdin.Read(buf[1:3])
+			if n >= 2 && buf[1] == 'O' && (buf[2] == 'H' || buf[2] == 'F') {
+				buf[1] = '['
+			}
+			if n >= 2 && buf[1] == '[' && (buf[2] == '1' || buf[2] == '4') {
+				os.Stdin.Read(buf[3:4])
+				if buf[2] == '1' {
+					buf[2] = 'H'
+				} else {
+					buf[2] = 'F'
+				}
+			}
 			if n >= 2 && buf[1] == '[' {
 				switch buf[2] {
 				case 'A':
-					if r.historyIndex > 0 {
-						if r.historyIndex == len(r.history) {
-							tempLine = string(line)
-						}
-						r.historyIndex--
-						line = []byte(r.history[r.historyIndex])
-						pos = len(line)
-						r.redrawLine(line, pos)
-					}
+					historyUp()
 				case 'B':
-					if r.historyIndex < len(r.history) {
-						r.historyIndex++
-						if r.historyIndex == len(r.history) {
-							line = []byte(tempLine)
-						} else {
-							line = []byte(r.history[r.historyIndex])
-						}
-						pos = len(line)
-						r.redrawLine(line, pos)
-					}
+					historyDown()
 				case 'C':
 					if pos < len(line) {
 						pos++
@@ -301,6 +336,39 @@ func (r *Readline) Readline() (string, error) {
 			}
 		}
 	}
+}
+
+func editLine(line []byte, pos int, key byte) ([]byte, int) {
+	switch key {
+	case 1:
+		return line, 0
+	case 5:
+		return line, len(line)
+	case 2:
+		if pos > 0 {
+			pos--
+		}
+		return line, pos
+	case 6:
+		if pos < len(line) {
+			pos++
+		}
+		return line, pos
+	case 11:
+		return append([]byte{}, line[:pos]...), pos
+	case 21:
+		return append([]byte{}, line[pos:]...), 0
+	case 23:
+		start := pos
+		for start > 0 && line[start-1] == ' ' {
+			start--
+		}
+		for start > 0 && line[start-1] != ' ' {
+			start--
+		}
+		return append(append([]byte{}, line[:start]...), line[pos:]...), start
+	}
+	return line, pos
 }
 
 func (r *Readline) redrawLine(line []byte, pos int) {

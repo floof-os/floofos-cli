@@ -132,6 +132,30 @@ func Apply(statements []string, statement string) []string {
 	return append(append([]string{}, statements...), normalized)
 }
 
+func Rebase(active, candidate, running []string) []string {
+	removed, changed := map[string]bool{}, map[string]bool{}
+	for _, change := range Diff(active, candidate) {
+		if change.Kind == ChangeRemoved {
+			removed[change.Key] = true
+		} else {
+			changed[change.Key] = true
+		}
+	}
+
+	var rebased []string
+	for _, statement := range running {
+		if normalized := Normalize(statement); normalized != "" && !removed[Key(normalized)] {
+			rebased = append(rebased, normalized)
+		}
+	}
+	for _, statement := range candidate {
+		if normalized := Normalize(statement); normalized != "" && changed[Key(normalized)] {
+			rebased = Apply(rebased, normalized)
+		}
+	}
+	return rebased
+}
+
 func Remove(statements []string, deleteStatement string) []string {
 	tokens := Tokenize(deleteStatement)
 	if len(tokens) < 2 {

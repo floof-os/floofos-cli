@@ -37,23 +37,21 @@ type InterfaceMapFile struct {
 
 const interfaceMapPath = "/etc/vpp/interface-map.json"
 
-func IsFirstBoot() bool {
-	configFile := "/etc/vpp/config/vppcfg.vpp"
+var (
+	vppcfgConfigFile = "/etc/vpp/config/vppcfg.vpp"
+	lcpPattern       = regexp.MustCompile(`(?m)^lcp create (\S+)`)
+)
 
-	data, err := os.ReadFile(configFile)
+func IsFirstBoot() bool {
+	data, err := os.ReadFile(vppcfgConfigFile)
 	if err != nil {
 		return true
 	}
-
-	content := strings.TrimSpace(string(data))
-	if content == "" {
-		return true
+	for _, match := range lcpPattern.FindAllStringSubmatch(string(data), -1) {
+		if !strings.HasPrefix(match[1], "loop") {
+			return false
+		}
 	}
-
-	if strings.Contains(content, "lcp create") {
-		return false
-	}
-
 	return true
 }
 

@@ -1,0 +1,29 @@
+{
+   "blockdevices": [
+      {
+         "name": "loop0",
+         "model": null,
+         "size": "947.9M",
+         "rota": true,
+         "tran": null,
+         "serial": null,
+         "type": "loop"
+      },{
+         "name": "sda",
+         "model": "QEMU HARDDISK",
+         "size": "32G",
+         "rota": true,
+         "tran": null,
+         "serial": "drive-scsi0",
+         "type": "disk"
+      },{
+         "name": "sr0",
+         "model": "QEMU DVD-ROM",
+         "size": "1G",
+         "rota": true,
+         "tran": "ata",
+         "serial": "QM00003",
+         "type": "rom"
+      }
+   ]
+}

@@ -197,3 +197,52 @@ func TestDiffOutputIsStableAndGroupedByPrefix(t *testing.T) {
 		t.Fatalf("unexpected order:\n%s", rendered)
 	}
 }
+
+func TestBeginFollowsTheRunningConfigUntilSomethingIsStaged(t *testing.T) {
+	session := NewSession(t.TempDir() + "/candidate.json")
+	session.Begin([]string{"set system ntp server a"})
+	session.Begin([]string{"set system ntp server a", "set system ntp server b"})
+
+	if got := strings.Join(session.Candidate(), "|"); got != "set system ntp server a|set system ntp server b" || session.Count() != 0 {
+		t.Fatalf("a session without changes must follow the running config, candidate %q, %d changes", got, session.Count())
+	}
+
+	session.Stage("set system ntp server c")
+	session.Stage("delete system ntp server b")
+	session.Begin([]string{"set system ntp server b", "set system ntp server d"})
+	if got := Render(session.Changes()); got != "-  set system ntp server b\n+  set system ntp server c\n" {
+		t.Fatalf("only the staged work may differ from the new running config:\n%s", got)
+	}
+}
+
+func TestRebaseKeepsTheTypedOrderOfStagedStatements(t *testing.T) {
+	active := []string{"set hostname a"}
+	candidate := []string{"set hostname a", "create loopback interface", "set interface state loop0 up"}
+	got := Rebase(active, candidate, []string{"set hostname b"})
+	if strings.Join(got, "|") != "set hostname b|create loopback interface|set interface state loop0 up" {
+		t.Fatalf("rebase must keep the order the statements were typed in: %q", got)
+	}
+}
+
+func TestACarriedOverCandidateOnlyBringsItsOwnChanges(t *testing.T) {
+	path := t.TempDir() + "/candidate.json"
+	first := NewSession(path)
+	first.Begin([]string{"set system ntp server a"})
+	first.Stage("set system ntp server b")
+
+	second := NewSession(path)
+	second.Begin([]string{"set system ntp server a", "set system ntp server c"})
+	if got := Render(second.Changes()); got != "+  set system ntp server b\n" || !second.Inherited() {
+		t.Fatalf("only the unsaved change may carry over, not a revert of newer commits:\n%s", got)
+	}
+
+	cleanPath := t.TempDir() + "/candidate.json"
+	clean := NewSession(cleanPath)
+	clean.Begin([]string{"set system ntp server a"})
+	clean.Stage("set system ntp server a")
+	again := NewSession(cleanPath)
+	again.Begin([]string{"set system ntp server c"})
+	if again.Count() != 0 || again.Inherited() {
+		t.Fatalf("a candidate without changes must not come back as changes: %s", Render(again.Changes()))
+	}
+}

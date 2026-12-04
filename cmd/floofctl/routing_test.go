@@ -300,3 +300,34 @@ func TestEffectiveShowsPeerGroupInheritance(t *testing.T) {
 		t.Fatalf("an unknown peer must be reported, got %q", missing)
 	}
 }
+
+func TestReadOnlyUsersNeverSeeRoutingSecrets(t *testing.T) {
+	newTestSession(t, nil)
+	statements := strings.Join([]string{
+		"set routing-options router-id 192.0.2.1",
+		"set protocols bgp asn 205018",
+		"set protocols bgp peer UPSTREAM1 remote-as 142264",
+		"set protocols bgp peer UPSTREAM1 neighbor 198.15.25.48",
+		`set protocols bgp peer UPSTREAM1 session password "bgpmd5test"`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(routingStatementsFile, []byte(statements), 0644); err != nil {
+		t.Fatal(err)
+	}
+	configSession.Close()
+
+	currentUser = &User{Username: "view1", Privilege: PrivilegeViewer}
+	for name, show := range map[string]func(){
+		"show running-config protocols bgp": func() { showRoutingConfiguration([]string{"protocols", "bgp"}) },
+		"show bgp peer UPSTREAM1 effective": func() { showBGPPeerEffective("UPSTREAM1") },
+	} {
+		output := captureOutput(show)
+		if strings.Contains(output, "bgpmd5test") || !strings.Contains(output, `"****"`) {
+			t.Errorf("%s shows the BGP password to a read-only user:\n%s", name, output)
+		}
+	}
+
+	currentUser = &User{Username: "irsyad", Privilege: PrivilegeAdmin}
+	if output := captureOutput(func() { showBGPPeerEffective("UPSTREAM1") }); !strings.Contains(output, "bgpmd5test") {
+		t.Fatalf("a super-user still sees the password:\n%s", output)
+	}
+}

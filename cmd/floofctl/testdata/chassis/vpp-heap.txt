@@ -1,0 +1,4 @@
+  base 0x7efd6fc00000, size 1g, locked, unmap-on-destroy, name 'main heap'
+    page stats: page-size 2M, total 512, populated 512, not-populated 0
+      numa 0: 512 pages, 1g bytes
+    total: 1.00G, used: 715.92M, free: 308.08M, trimmable: 304.30M

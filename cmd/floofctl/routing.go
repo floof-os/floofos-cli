@@ -521,7 +521,7 @@ func showRoutingConfiguration(args []string) {
 	if len(lines) == 0 {
 		return
 	}
-	printWithPager(strings.Join(lines, "\n") + "\n")
+	printWithPager(viewableConfiguration(strings.Join(lines, "\n") + "\n"))
 }
 
 func showBGPPeerEffective(peer string) {
@@ -550,7 +550,11 @@ func showBGPPeerEffective(peer string) {
 	writer := tabwriter.NewWriter(&output, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(writer, "KEY\tVALUE\tSOURCE")
 	for _, line := range built.EffectiveLines(peer) {
-		fmt.Fprintf(writer, "%s\t%s\t%s\n", line.Key, line.Value, line.Source)
+		value := line.Value
+		if !isSuperUser() {
+			value = strings.TrimPrefix(redactSecrets(line.Key+" "+line.Value), line.Key+" ")
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\n", line.Key, value, line.Source)
 	}
 	writer.Flush()
 

@@ -93,10 +93,52 @@ func TestShowVersionUsesTheCentralRelease(t *testing.T) {
 	if !isFloofOSCommand("show version") || isFloofOSCommand("show version detail") {
 		t.Fatal("show version must be handled by floofctl")
 	}
+	previousVPP, previousBIRD := vppctl, birdc
+	t.Cleanup(func() { vppctl, birdc = previousVPP, previousBIRD })
+	vppctl = func(args ...string) string { return "vpp v26.10-release built by root on buildkitsandbox\n" }
+	birdc = func(args ...string) string { return "BIRD 2.20.1 ready.\nBIRD 2.20.1\nRouter ID is 192.0.2.1\n" }
+
 	output := captureOutput(showVersion)
-	for _, want := range []string{"\nFloofOS:           1.0.0-rc1 (" + runtime.GOARCH + ")\n", "\nVPP:               ", "\nBIRD:              ", "\nPathvector:        "} {
+	for _, want := range []string{"\nFloofOS:           1.0.0-rc1 (" + runtime.GOARCH + ")\n", "\nDataplane:         VPP 26.10-release\n", "\nControl plane:     BIRD 2.20.1\n"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("show version lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "Pathvector") {
+		t.Fatalf("show version shows the dataplane and the control plane only:\n%s", output)
+	}
+
+	vppctl = func(args ...string) string { return "" }
+	if output := captureOutput(showVersion); !strings.Contains(output, "Dataplane:         VPP (not running)") {
+		t.Fatalf("a stopped VPP must be visible:\n%s", output)
+	}
+}
+
+func TestShowSystemReportsStatusNotVersions(t *testing.T) {
+	useTestLoginRecords(t)
+	previousVPP, previousBIRD, previousWho := vppctl, birdc, whoBinary
+	t.Cleanup(func() { vppctl, birdc, whoBinary = previousVPP, previousBIRD, previousWho })
+	whoBinary = filepath.Join(t.TempDir(), "who")
+	os.WriteFile(whoBinary, []byte("#!/bin/sh\n"), 0755)
+	vppctl = func(args ...string) string {
+		if args[1] == "threads" {
+			return "0 vpp_main\n1 vpp_wk_0\n2 vpp_wk_1\n"
+		}
+		return "Name Idx State MTU\nge-1-0 1 up 9000/0/0/0\nloop0 2 down 9000/0/0/0\nlocal0 0 down 0/0/0/0\n"
+	}
+	birdc = func(args ...string) string {
+		return "BIRD 2.20.1 ready.\nName       Proto      Table      State  Since         Info\ndevice1    Device     ---        up     2026-12-01 17:46:22\nUPSTREAM1_AS142264_v4 BGP ---  start  2026-12-03 20:30:34  Active\n"
+	}
+
+	output := captureOutput(showSystem)
+	for _, want := range []string{"Current time:", "Dataplane:         VPP running, 2 workers, 1 of 2 interfaces up", "Control plane:     BIRD running, 1 of 2 protocols up", "Last commit:"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("show system lacks %q:\n%s", want, output)
+		}
+	}
+	for _, unwanted := range []string{"Model:", "Kernel:", "FloofOS:"} {
+		if strings.Contains(output, unwanted) {
+			t.Errorf("versions belong to show version, not show system (%s):\n%s", unwanted, output)
 		}
 	}
 }

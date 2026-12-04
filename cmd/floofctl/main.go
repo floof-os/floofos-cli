@@ -22,7 +22,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,9 +71,10 @@ var (
 	shadowFile = "/etc/shadow"
 )
 
-const auditLog = "/var/log/floofctl/audit.log"
+var logoutReason = "logged out"
 
 var (
+	auditLog        = "/var/log/floofctl/audit.log"
 	logConfFile     = "/etc/floofctl/log.conf"
 	bgpSyslogRule   = "/etc/rsyslog.d/49-floofos-bgp.conf"
 	wireguardKeyDir = "/etc/floofos-config/wireguard"
@@ -164,10 +164,15 @@ var completionTree = map[string][]string{
 	"show bfd": {
 		"sessions",
 	},
+	"show chassis": {
+		"environment",
+		"hardware",
+	},
 	"show": {
 		"backups",
 		"bfd",
 		"bgp",
+		"chassis",
 		"compare",
 		"ospf",
 		"ospfv3",
@@ -1040,6 +1045,17 @@ func auditLogConfig(command string) {
 	auditLogWrite("CONFIG", command)
 }
 
+func auditLogInput(input string) {
+	fields := strings.Fields(input)
+	configuring := currentMode == ConfigurationMode && len(fields) > 0 &&
+		(config.IsConfigStatement(input) || isVPPConfigCommand(fields) || fields[0] == "rollback" || len(fields) >= 2 && fields[0] == "backup" && fields[1] == "import")
+	if configuring {
+		auditLogConfig(redactSecrets(input))
+		return
+	}
+	auditLogCmd(redactSecrets(input))
+}
+
 func auditLogCommit(message string) {
 	auditLogWrite("COMMIT", message)
 }
@@ -1123,6 +1139,8 @@ func main() {
 			cliSession = strings.TrimPrefix(arg, "--cli-session=")
 		} else if strings.HasPrefix(arg, "--ssh-client=") {
 			sshClient = strings.TrimPrefix(arg, "--ssh-client=")
+		} else if strings.HasPrefix(arg, "--login-tty=") {
+			loginTerminal = strings.TrimPrefix(arg, "--login-tty=")
 		} else {
 			args = append(args, arg)
 		}
@@ -1177,7 +1195,7 @@ func main() {
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		for received := range sigChan {
-			if received == syscall.SIGHUP {
+			if received == syscall.SIGHUP || received == syscall.SIGTERM {
 				auditLogInfo("Disconnected")
 				logLogout("disconnected")
 				os.Exit(0)
@@ -1201,7 +1219,7 @@ func main() {
 
 	if useInstantHelp {
 		runWithInstantHelp()
-		logLogout("logged out")
+		logLogout(logoutReason)
 		return
 	}
 
@@ -1261,7 +1279,7 @@ func main() {
 			continue
 		}
 
-		auditLogCmd(redactSecrets(input))
+		auditLogInput(input)
 
 		needRestart := processCommand(input, line)
 		if sessionExit {
@@ -1298,12 +1316,13 @@ func runWithInstantHelp() {
 		rl.SetPrompt(getPrompt())
 
 		input, err := rl.Readline()
+		if err == readline.ErrLogout {
+			fmt.Println()
+			break
+		}
 		if err != nil {
-			if err.Error() == "EOF" {
-				fmt.Println()
-				break
-			}
-			continue
+			logoutReason = "disconnected"
+			break
 		}
 
 		input = strings.TrimSpace(input)
@@ -1321,7 +1340,7 @@ func runWithInstantHelp() {
 			continue
 		}
 
-		auditLogCmd(redactSecrets(input))
+		auditLogInput(input)
 
 		needRestart := processCommandInstantHelp(input)
 		if sessionExit {
@@ -1335,7 +1354,7 @@ func runWithInstantHelp() {
 
 func leaveConfigurationMode() {
 	if pendingChangeCount() > 0 || hasUnsavedChanges {
-		fmt.Printf("You have %d uncommitted changes. Commit before exit? (Y/N/Cancel): ", pendingChangeCount())
+		fmt.Printf("You have %d uncommitted %s. Commit before exit? (Y/N/Cancel): ", pendingChangeCount(), plural(pendingChangeCount(), "change", "changes"))
 
 		reader := bufio.NewReader(os.Stdin)
 		response, _ := reader.ReadString('\n')
@@ -1350,6 +1369,7 @@ func leaveConfigurationMode() {
 			}
 		case "N", "NO":
 			configSession.Discard()
+			pendingVPPRestore = ""
 			hasUnsavedChanges = false
 			fmt.Println("Configuration changes discarded")
 			if len(pendingVPPCommands()) > 0 {
@@ -1362,6 +1382,9 @@ func leaveConfigurationMode() {
 		}
 	}
 
+	if pendingChangeCount() == 0 {
+		configSession.Close()
+	}
 	currentMode = OperationalMode
 	auditLogInfo("Exited configuration mode")
 	fmt.Println("Exiting configuration mode")
@@ -1369,7 +1392,7 @@ func leaveConfigurationMode() {
 
 func requestSessionExit() bool {
 	if pendingChangeCount() > 0 || hasUnsavedChanges {
-		fmt.Printf("You have %d uncommitted changes. Exit anyway? (Y/N): ", pendingChangeCount())
+		fmt.Printf("You have %d uncommitted %s. Exit anyway? (Y/N): ", pendingChangeCount(), plural(pendingChangeCount(), "change", "changes"))
 		reader := bufio.NewReader(os.Stdin)
 		response, _ := reader.ReadString('\n')
 		if strings.TrimSpace(strings.ToUpper(response)) != "Y" {
@@ -1527,7 +1550,7 @@ func processCommandInstantHelp(input string) bool {
 	}
 
 	if len(args) == 3 && args[0] == "show" && args[1] == "running-config" && args[2] == "firewall" {
-		printWithPager(strings.TrimSuffix(firewallRunningConfig(), "!\n"))
+		printWithPager(viewableConfiguration(strings.TrimSuffix(firewallRunningConfig(), "!\n")))
 		return false
 	}
 
@@ -1598,6 +1621,10 @@ func completer(line string) []string {
 
 	if len(words) > 1 && (!commandAllowedInCurrentMode(words[0]) || !verbPermitted(words[0])) {
 		return nil
+	}
+
+	if len(words) >= 3 && words[0] == "ping" {
+		return prefixMatches(words[:len(words)-1], pingCompletions(words[1:len(words)-1]), words[len(words)-1])
 	}
 
 	if len(words) >= 3 && (words[0] == "set" || words[0] == "delete") && (isRoutingNamespace(words[1]) || words[1] == "firewall") {
@@ -1768,9 +1795,13 @@ func showCompare() {
 		return
 	}
 
+	followExternalCommits()
 	compare := configSession.Compare()
 	for _, command := range pendingVPPCommands() {
 		compare += "+  " + command + "\n"
+	}
+	if pendingVPPRestore != "" {
+		compare += "#  interface configuration of " + pendingVPPRestore + ", used from the next reboot\n"
 	}
 	if compare == "" {
 		return
@@ -1780,7 +1811,11 @@ func showCompare() {
 }
 
 func pendingChangeCount() int {
-	return configSession.Count() + len(pendingVPPCommands())
+	count := configSession.Count() + len(pendingVPPCommands())
+	if pendingVPPRestore != "" {
+		count++
+	}
+	return count
 }
 
 func configMarker() string {
@@ -1800,9 +1835,41 @@ func enterConfigurationMode() {
 	currentMode = ConfigurationMode
 	resetHelpCache()
 	configSession.Begin(renderRunningConfig())
+	sessionGeneration = commitGeneration()
 	hasUnsavedChanges = configSession.Count() > 0
 	warnInheritedCandidate()
 	warnPendingCommitConfirm()
+}
+
+var (
+	commitGenerationPath = rollbackDir + "/0"
+	sessionGeneration    time.Time
+)
+
+func commitGeneration() time.Time {
+	info, err := os.Stat(commitGenerationPath)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+func followExternalCommits() bool {
+	if !configSession.Open() || applyingCommit {
+		return false
+	}
+	generation := commitGeneration()
+	if generation.Equal(sessionGeneration) {
+		return false
+	}
+	sessionGeneration = generation
+	pending := configSession.Count() > 0
+	configSession.Begin(renderRunningConfig())
+	resetHelpCache()
+	if pending {
+		fmt.Println("warning: another commit changed the configuration, your changes now apply on top of it, see 'show compare'")
+	}
+	return pending
 }
 
 func warnInheritedCandidate() {
@@ -1810,7 +1877,7 @@ func warnInheritedCandidate() {
 		return
 	}
 
-	fmt.Printf("warning: %d uncommitted changes carried over from a previous session\n", configSession.Count())
+	fmt.Printf("warning: %d uncommitted %s carried over from a previous session\n", configSession.Count(), plural(configSession.Count(), "change", "changes"))
 	fmt.Println("use 'show compare' to review them or 'rollback 0' to discard")
 }
 
@@ -1835,7 +1902,9 @@ func stageConfigStatement(line string) bool {
 
 	if !configSession.Open() {
 		configSession.Begin(renderRunningConfig())
+		sessionGeneration = commitGeneration()
 	}
+	followExternalCommits()
 
 	tokens := config.Tokenize(line)
 	if routing.IsGrammar(tokens) {
@@ -1843,14 +1912,21 @@ func stageConfigStatement(line string) bool {
 		return true
 	}
 
-	if message, ok := validateStatement(line); !ok {
+	candidate := configSession.Candidate()
+	removesStaged := false
+	if tokens[0] == "delete" && len(tokens) > 1 {
+		staged := config.Normalize("set " + strings.Join(tokens[1:], " "))
+		for _, statement := range candidate {
+			removesStaged = removesStaged || config.Normalize(statement) == staged
+		}
+	}
+	if message, ok := validateStatement(line); !ok && !removesStaged {
 		fmt.Println(message)
 		return true
 	}
 
-	candidate := configSession.Candidate()
 	switch {
-	case tokens[0] != "delete" || len(config.Remove(candidate, line)) != len(candidate):
+	case tokens[0] != "delete" || removesStaged || len(config.Remove(candidate, line)) != len(candidate):
 		configSession.Stage(line)
 	case !isFloofOSHelpTopic(tokens) && isVPPConfigCommand(tokens):
 		configSession.Replace(config.Apply(candidate, line))
@@ -2017,7 +2093,82 @@ func validateStatement(statement string) (string, bool) {
 	return "", true
 }
 
+var hostNamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
+
+func addressProblem(what, value string) string {
+	if address, err := netip.ParseAddr(value); err != nil || address.Zone() != "" {
+		return fmt.Sprintf("invalid %s '%s' (expected an IPv4 or IPv6 address)", what, value)
+	}
+	return ""
+}
+
+func numberProblem(what, value string, low, high int) string {
+	if number, err := strconv.Atoi(value); err != nil || number < low || number > high {
+		return fmt.Sprintf("invalid %s '%s' (%d-%d)", what, value, low, high)
+	}
+	return ""
+}
+
+func systemValueProblem(tokens []string) string {
+	if len(tokens) < 4 || tokens[0] != "set" {
+		return ""
+	}
+	value := tokens[len(tokens)-1]
+
+	if len(tokens) >= 5 && tokens[1] == "system" && tokens[2] == "logging" && tokens[3] == "host" {
+		if problem := addressProblem("syslog host", tokens[4]); problem != "" || len(tokens) != 7 {
+			return problem
+		}
+		switch tokens[5] {
+		case "port":
+			return numberProblem("port", value, 1, 65535)
+		case "transport":
+			if value != "udp" && value != "tcp" {
+				return fmt.Sprintf("invalid transport '%s' (udp or tcp)", value)
+			}
+		case "severity":
+			if severityLevel(value) < 0 {
+				return fmt.Sprintf("invalid severity '%s' (%s)", value, strings.Join(severityNames, ", "))
+			}
+		case "source-address":
+			return addressProblem("source-address", value)
+		}
+		return ""
+	}
+
+	switch path := strings.Join(tokens[1:len(tokens)-1], " "); path {
+	case "system name-server":
+		return addressProblem("name server", value)
+	case "system ntp server":
+		if _, err := netip.ParseAddr(value); err != nil && !hostNamePattern.MatchString(value) {
+			return fmt.Sprintf("invalid NTP server '%s' (expected an IP address or a host name)", value)
+		}
+	case "system time-zone":
+		if !isValidTimezone(value) {
+			return fmt.Sprintf("unknown timezone '%s', type 'set system time-zone ?' for the list", value)
+		}
+	case "system login protection max-retry", "system login protection ban-time", "system login protection find-time":
+		number, err := strconv.Atoi(value)
+		if err != nil {
+			return fmt.Sprintf("invalid number '%s'", value)
+		}
+		if err := security.CheckProtectionValue(tokens[4], number); err != nil {
+			return err.Error()
+		}
+	case "service ssh port", "service telnet port":
+		return numberProblem("port", value, 1, 65535)
+	case "service ssh rate-limit", "service telnet rate-limit":
+		return numberProblem("rate-limit", value, 1, 1000)
+	case "service ssh listen-address", "service telnet listen-address":
+		return addressProblem("listen-address", value)
+	}
+	return ""
+}
+
 func statementValueProblem(tokens []string) string {
+	if problem := systemValueProblem(tokens); problem != "" {
+		return problem
+	}
 	switch {
 	case len(tokens) == 3 && tokens[0] == "set" && tokens[1] == "hostname":
 		return hostnameProblem(tokens[2])
@@ -2501,6 +2652,7 @@ func applyCandidate() bool {
 	}
 
 	if failed > 0 {
+		configSession.Begin(renderRunningConfig())
 		fmt.Printf("error: %d of %d statements failed\n", failed, len(pending))
 		return false
 	}
@@ -2642,7 +2794,7 @@ func processCommand(line string, liner *liner.State) bool {
 	}
 
 	if len(args) == 3 && args[0] == "show" && args[1] == "running-config" && args[2] == "firewall" {
-		printWithPager(strings.TrimSuffix(firewallRunningConfig(), "!\n"))
+		printWithPager(viewableConfiguration(strings.TrimSuffix(firewallRunningConfig(), "!\n")))
 		return false
 	}
 
@@ -2997,6 +3149,7 @@ func showHelp(line string) {
 			output.WriteString(helpText("backups", "Exported configuration backups"))
 			output.WriteString(helpText("bfd", "BFD sessions"))
 			output.WriteString(helpText("bgp", "BGP sessions, peers, BMP stations and events"))
+			output.WriteString(helpText("chassis", "Hardware inventory, fans, temperatures and power"))
 			output.WriteString(helpText("compare", "Uncommitted changes"))
 			output.WriteString(helpText("firewall", "Control plane protection, filters and firewall log"))
 			output.WriteString(helpText("ospf", "OSPFv2 neighbors, interfaces and database"))
@@ -3379,8 +3532,10 @@ func showHelp(line string) {
 		if len(args) == 1 && args[0] == "clear" {
 			var output strings.Builder
 			output.WriteString(helpText("<cr>", "Clear the screen"))
-			output.WriteString(helpText("bgp", "Refresh or reset BGP sessions"))
-			output.WriteString(vppHelp("clear"))
+			if commandPermitted([]string{"clear", "bgp"}) {
+				output.WriteString(helpText("bgp", "Refresh or reset BGP sessions"))
+				output.WriteString(vppHelp("clear"))
+			}
 			printWithPager(output.String())
 			return
 		}
@@ -3445,6 +3600,19 @@ func showHelp(line string) {
 				helpRow("<cr>", "Agent status")
 				helpRow("statistics", "SNMP request counters")
 			case len(args) == 4 && args[2] == "snmp" && args[3] == "statistics":
+				helpRow("<cr>", "Execute command")
+			default:
+				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
+			}
+			return
+		}
+
+		if len(args) >= 2 && args[0] == "show" && args[1] == "chassis" {
+			switch {
+			case len(args) == 2:
+				helpRow("environment", "Temperatures, fans and power supplies")
+				helpRow("hardware", "System, CPU, memory, disks and network cards")
+			case len(args) == 3 && (args[2] == "environment" || args[2] == "hardware"):
 				helpRow("<cr>", "Execute command")
 			default:
 				fmt.Printf("unknown input `%s?'\n", args[len(args)-1])
@@ -3593,7 +3761,18 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "rollback" {
 			helpRow("<cr>", "Discard uncommitted changes (same as rollback 0)")
-			helpRow("<0-49>", "Load an earlier commit into the candidate, see show system commit")
+			for index := 0; index < maxRollbacks; index++ {
+				point := fmt.Sprintf("%s/%d", rollbackDir, index)
+				info, err := os.Stat(point)
+				if err != nil {
+					continue
+				}
+				description := info.ModTime().In(systemZone()).Format("2006-01-02 15:04:05 MST") + " by " + commitUser(point)
+				if comment, err := os.ReadFile(point + ".comment"); err == nil && strings.TrimSpace(string(comment)) != "" {
+					description += ", " + strings.TrimSpace(string(comment))
+				}
+				helpRow(strconv.Itoa(index), description)
+			}
 			return
 		}
 
@@ -3637,6 +3816,11 @@ func showHelp(line string) {
 
 		if len(args) == 1 && args[0] == "traceroute" {
 			showTracerouteHelp()
+			return
+		}
+
+		if len(args) >= 1 && args[0] == "ping" {
+			showPingHelp(args)
 			return
 		}
 
@@ -3697,6 +3881,9 @@ func showHelp(line string) {
 				{"system", "Reboot or install the system"},
 				{"traceroute", "Trace the route to a host"},
 			} {
+				if entry[0] == "clear" && !commandPermitted([]string{"clear", "bgp"}) {
+					entry[1] = "Clear the screen"
+				}
 				if verbPermitted(entry[0]) {
 					output.WriteString(helpText(entry[0], entry[1]))
 				}
@@ -3723,6 +3910,11 @@ func showHelp(line string) {
 
 	if len(args) > 0 && args[0] == "traceroute" {
 		showTracerouteHelp()
+		return
+	}
+
+	if len(args) > 0 && args[0] == "ping" {
+		showPingHelp(args)
 		return
 	}
 
@@ -3886,7 +4078,7 @@ func isFloofOSHelpTopic(args []string) bool {
 		return true
 	case "set", "show", "delete", "create", "clear":
 		switch args[1] {
-		case "all", "backups", "bgp", "hostname", "resource", "running-config",
+		case "all", "backups", "bgp", "chassis", "hostname", "resource", "running-config",
 			"firewall", "service", "system", "traffic", "user", "users", "wireguard",
 			"protocols", "routing-options", "ospf", "ospfv3", "bfd":
 			return true
@@ -4309,6 +4501,9 @@ func executeBIRD(args []string) {
 
 	if len(output) > 0 {
 		cleaned := cleanBIRDOutput(string(output))
+		if len(args) >= 2 && args[0] == "show" && args[1] == "protocols" {
+			cleaned = alignProtocolTable(cleaned)
+		}
 		printWithPager(cleaned)
 	}
 
@@ -4322,6 +4517,44 @@ func executeBIRD(args []string) {
 	}
 }
 
+var clockPattern = regexp.MustCompile(`^\d{2}:\d{2}(:\d{2})?(\.\d+)?$`)
+
+func alignProtocolTable(output string) string {
+	lines := strings.Split(output, "\n")
+	rows := map[int][]string{}
+	var table [][]string
+	header := false
+	for index, line := range lines {
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) >= 5 && fields[0] == "Name" && fields[1] == "Proto":
+			header = true
+			rows[index] = []string{"Name", "Proto", "Table", "State", "Since", "Info"}
+		case header && len(fields) >= 5 && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t"):
+			since, rest := fields[4], fields[5:]
+			if len(rest) > 0 && clockPattern.MatchString(rest[0]) {
+				since, rest = since+" "+rest[0], rest[1:]
+			}
+			rows[index] = []string{fields[0], fields[1], fields[2], fields[3], since, strings.Join(rest, " ")}
+		default:
+			continue
+		}
+		table = append(table, rows[index])
+	}
+	if len(table) == 0 {
+		return output
+	}
+	aligned := strings.Split(strings.TrimSuffix(formatColumns(table), "\n"), "\n")
+	position := 0
+	for index := range lines {
+		if _, found := rows[index]; found {
+			lines[index] = aligned[position]
+			position++
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func executeFloofOS(line string) {
 	args := strings.Fields(line)
 	if len(args) == 0 {
@@ -4330,6 +4563,11 @@ func executeFloofOS(line string) {
 
 	switch args[0] {
 	case "commit":
+		if followExternalCommits() && !(len(args) >= 2 && args[1] == "check") {
+			fmt.Println("error: commit stopped, review 'show compare' and commit again")
+			lastCommandFailed = true
+			return
+		}
 		if len(args) >= 2 && args[1] == "check" {
 			commitCheck()
 			return
@@ -4398,6 +4636,7 @@ func executeFloofOS(line string) {
 
 		warnAbsentInterfaceConfig()
 
+		loadPendingVPPRestore()
 		if vppRestorePending() {
 			fmt.Println("note: the interface configuration loaded by rollback or backup import is kept for the next reboot,")
 			fmt.Println("      interface changes made before that reboot are not saved")
@@ -4440,6 +4679,7 @@ func executeFloofOS(line string) {
 		if info, err := os.Stat(vppcfgConfigFile); err == nil && info.Size() == 0 {
 			os.WriteFile(vppcfgConfigFile, []byte("comment { vppcfg: no interface configuration }\n"), 0644)
 		}
+		raiseLoopbacks(changes)
 
 		for _, command := range pendingVPPCommands() {
 			changes = append(changes, config.Change{Kind: config.ChangeAdded, New: command})
@@ -4453,6 +4693,7 @@ func executeFloofOS(line string) {
 		}
 
 		createAutoBackup(commitComment)
+		sessionGeneration = commitGeneration()
 
 		hasUnsavedChanges = false
 		resetHelpCache()
@@ -4465,7 +4706,7 @@ func executeFloofOS(line string) {
 		logCommit(changes, commitComment, confirmMinutes)
 
 		if confirmMinutes > 0 {
-			fmt.Printf("commit complete, confirmation required within %d minutes\n", confirmMinutes)
+			fmt.Printf("commit complete, confirmation required within %d %s\n", confirmMinutes, plural(confirmMinutes, "minute", "minutes"))
 			fmt.Println("run 'commit' to confirm, otherwise the previous configuration is restored")
 			return
 		}
@@ -4516,13 +4757,14 @@ func executeFloofOS(line string) {
 
 	case "rollback":
 		if len(args) == 1 || (len(args) == 2 && args[1] == "0") {
+			pendingVPPRestore = ""
 			if configSession.Open() {
 				configSession.Discard()
 				hasUnsavedChanges = len(pendingVPPChanges) > 0
 			}
 			fmt.Println("candidate configuration discarded")
 			if count := len(pendingVPPCommands()); count > 0 {
-				fmt.Printf("note: %d VPP %s already ran and stay active, commit saves them to %s\n", count, plural(count, "command", "commands"), tailVppFile)
+				fmt.Printf("note: %d VPP %s already ran and %s active, commit saves %s to %s\n", count, plural(count, "command", "commands"), plural(count, "stays", "stay"), plural(count, "it", "them"), tailVppFile)
 			}
 			return
 		}
@@ -4595,6 +4837,10 @@ func executeFloofOS(line string) {
 			showVersion()
 		} else if len(args) == 2 && args[1] == "resource" {
 			showResource()
+		} else if len(args) == 3 && args[1] == "chassis" && args[2] == "hardware" {
+			showChassisHardware()
+		} else if len(args) == 3 && args[1] == "chassis" && args[2] == "environment" {
+			showChassisEnvironment()
 		} else if len(args) == 2 && args[1] == "users" {
 			showUsers()
 		} else if len(args) >= 2 && args[1] == "bgp" {
@@ -5296,7 +5542,7 @@ func isFloofOSCommand(line string) bool {
 		}
 		secondWord := args[1]
 		if secondWord == "running-config" || secondWord == "backups" || secondWord == "backup" ||
-			secondWord == "system" || secondWord == "resource" || secondWord == "users" || secondWord == "log" ||
+			secondWord == "system" || secondWord == "resource" || secondWord == "users" || secondWord == "log" || secondWord == "chassis" ||
 			secondWord == "firewall" || secondWord == "service" || (secondWord == "version" && len(args) == 2) {
 			return true
 		}
@@ -5391,6 +5637,8 @@ type bgpSession struct {
 	state      string
 }
 
+var bgpStates = map[string]bool{"Idle": true, "Connect": true, "Active": true, "OpenSent": true, "OpenConfirm": true, "Established": true}
+
 func parsePathvectorStatus(raw string) ([]bgpSession, string) {
 	var sessions []bgpSession
 	rpki := ""
@@ -5401,7 +5649,7 @@ func parsePathvectorStatus(raw string) ([]bgpSession, string) {
 		}
 
 		fields := strings.Fields(line)
-		if len(fields) < 7 || fields[0] == "PEER" {
+		if len(fields) < 5 || fields[0] == "PEER" {
 			continue
 		}
 
@@ -5416,27 +5664,29 @@ func parsePathvectorStatus(raw string) ([]bgpSession, string) {
 			continue
 		}
 
-		since := fields[6]
-		lastSinceField := 6
-		if strings.Contains(fields[6], "-") && len(fields) > 7 && strings.Contains(fields[7], ":") {
-			since += " " + fields[7]
-			lastSinceField = 7
+		session := bgpSession{peer: fields[0], as: fields[1], neighbor: fields[2]}
+		rest := fields[4:]
+		if len(rest) >= 2 {
+			received, receivedErr := strconv.Atoi(rest[0])
+			advertised, advertisedErr := strconv.Atoi(rest[1])
+			if receivedErr == nil && advertisedErr == nil {
+				session.received, session.advertised, rest = received, advertised, rest[2:]
+			}
 		}
-
-		session := bgpSession{
-			peer:     fields[0],
-			as:       fields[1],
-			neighbor: fields[2],
-			since:    since,
+		if len(rest) > 0 {
+			session.since, rest = rest[0], rest[1:]
+			if strings.Contains(session.since, "-") && len(rest) > 0 && clockPattern.MatchString(rest[0]) {
+				session.since, rest = session.since+" "+rest[0], rest[1:]
+			}
 		}
-		session.received, _ = strconv.Atoi(fields[4])
-		session.advertised, _ = strconv.Atoi(fields[5])
 
 		switch {
-		case len(fields) > lastSinceField+1:
-			session.state = strings.Join(fields[lastSinceField+1:], " ")
+		case len(rest) > 0 && bgpStates[rest[0]]:
+			session.state = rest[0]
+		case len(rest) > 0:
+			session.state = strings.Join(rest, " ")
 		case fields[3] == "up":
-			session.state = "Up"
+			session.state = "Established"
 		default:
 			session.state = "Down"
 		}
@@ -5499,7 +5749,7 @@ func bgpSessionTable(sessions []bgpSession) string {
 	var table strings.Builder
 	table.WriteString(fmt.Sprintf("%-*s  %-*s  %-*s  %-*s  %10s  %10s  %s\n",
 		peerWidth, "Peer", asWidth, "AS", neighborWidth, "Neighbor", stateWidth, "State",
-		"Received", "Advertised", "Uptime"))
+		"Received", "Advertised", "Up/Down"))
 
 	for _, session := range sessions {
 		table.WriteString(fmt.Sprintf("%-*s  %-*s  %-*s  %-*s  %10d  %10d  %s\n",
@@ -5684,8 +5934,7 @@ func showBGPPeerDetail(peerName string) {
 			continue
 		}
 
-		cleaned := cleanBIRDOutput(string(detailOutput))
-		allOutput.WriteString(cleaned)
+		allOutput.WriteString(alignProtocolTable(cleanBIRDOutput(string(detailOutput))))
 	}
 	printWithPager(allOutput.String())
 }
@@ -5715,16 +5964,22 @@ func handleCustomBIRDCommand(args []string) bool {
 		return true
 	}
 
-	if len(args) >= 5 && args[0] == "clear" && args[1] == "bgp" && args[2] == "peer" {
-		peerName := args[3]
-		switch args[4] {
-		case "soft":
-			clearBGPPeerSoft(peerName)
-			return true
-		case "hard":
-			clearBGPPeerHard(peerName)
-			return true
+	if len(args) >= 2 && args[0] == "clear" && args[1] == "bgp" {
+		switch {
+		case len(args) == 5 && args[2] == "peer" && args[4] == "soft":
+			clearBGPPeerSoft(args[3])
+		case len(args) == 5 && args[2] == "peer" && args[4] == "hard":
+			clearBGPPeerHard(args[3])
+		case len(args) > 2 && args[2] != "peer":
+			fmt.Printf("unknown input `%s?'\n", args[2])
+		case len(args) > 5:
+			fmt.Printf("unknown input `%s?'\n", args[5])
+		case len(args) == 5:
+			fmt.Printf("unknown input `%s?'\n", args[4])
+		default:
+			fmt.Println("Usage: clear bgp peer <NAME> soft|hard")
 		}
+		return true
 	}
 
 	return false
@@ -5823,6 +6078,9 @@ func showRouteRPKIStatus(status string) {
 
 	birdCmd := fmt.Sprintf("show route where (net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = %s) || (net.type = NET_IP6 && roa_check(rpki6, net, bgp_path.last) = %s) all", roaConst, roaConst)
 	output, err := executeBIRDRaw(birdCmd)
+	if rpkiTablesMissing(output) {
+		return
+	}
 
 	if len(output) > 0 {
 		cleaned := cleanBIRDOutput(output)
@@ -5846,6 +6104,9 @@ func showRouteRPKICheck(prefix string, asn string) {
 
 	birdCmd := fmt.Sprintf("eval roa_check(%s, %s, %s)", roaTable, prefix, asn)
 	output, err := executeBIRDRaw(birdCmd)
+	if rpkiTablesMissing(output) {
+		return
+	}
 
 	if err != nil && len(output) == 0 {
 		fmt.Printf("Error executing BIRD command: %v\n", err)
@@ -5869,10 +6130,18 @@ func showRouteRPKICheck(prefix string, asn string) {
 			statusText = fmt.Sprintf("UNKNOWN_VALUE(%s)", matches[1])
 		}
 		fmt.Printf("RPKI validation for %s origin AS%s: %s\n", prefix, asn, statusText)
-	} else {
-		cleaned := cleanBIRDOutput(result)
-		fmt.Print(cleaned)
+	} else if cleaned := strings.TrimSpace(cleanBIRDOutput(result)); cleaned != "" {
+		fmt.Println(cleaned)
 	}
+}
+
+func rpkiTablesMissing(output string) bool {
+	if !strings.Contains(output, "CF_SYM_UNDEFINED") {
+		return false
+	}
+	fmt.Println("error: there are no RPKI tables, RPKI runs with protocols bgp when 'set protocols bgp rpki' is enabled")
+	lastCommandFailed = true
+	return true
 }
 
 func clearBGPPeerSoft(peerName string) {
@@ -5965,7 +6234,7 @@ func showBGPPeerAdvertisedRoutes(peerName string) {
 		routeOutput, routeErr := routeCmd.CombinedOutput()
 
 		if routeErr != nil {
-			allOutput.WriteString(fmt.Sprintf("Error getting advertised routes for %s: %v\n", proto, routeErr))
+			allOutput.WriteString(birdRouteProblem("advertised", proto, string(routeOutput), routeErr))
 			continue
 		}
 
@@ -5997,7 +6266,7 @@ func showBGPPeerReceivedRoutes(peerName string) {
 		routeOutput, routeErr := routeCmd.CombinedOutput()
 
 		if routeErr != nil {
-			allOutput.WriteString(fmt.Sprintf("Error getting received routes for %s: %v\n", proto, routeErr))
+			allOutput.WriteString(birdRouteProblem("received", proto, string(routeOutput), routeErr))
 			continue
 		}
 
@@ -6006,6 +6275,16 @@ func showBGPPeerReceivedRoutes(peerName string) {
 		allOutput.WriteString(cleaned)
 	}
 	printWithPager(allOutput.String())
+}
+
+func birdRouteProblem(kind, proto, output string, err error) string {
+	if strings.Contains(output, "No valid tables") {
+		return fmt.Sprintf("No %s routes for %s, the session is not established\n", kind, proto)
+	}
+	if message := strings.TrimSpace(cleanBIRDOutput(output)); message != "" {
+		return fmt.Sprintf("error: cannot show the %s routes of %s: %s\n", kind, proto, message)
+	}
+	return fmt.Sprintf("error: cannot show the %s routes of %s: %v\n", kind, proto, err)
 }
 
 func importTableRoutes(proto string) (string, bool) {
@@ -6039,7 +6318,7 @@ func showBGPPeerRejectedRoutes(peerName string) {
 		routeOutput, routeErr := routeCmd.CombinedOutput()
 
 		if routeErr != nil {
-			allOutput.WriteString(fmt.Sprintf("Error getting rejected routes for %s: %v\n", proto, routeErr))
+			allOutput.WriteString(birdRouteProblem("rejected", proto, string(routeOutput), routeErr))
 			continue
 		}
 
@@ -6051,44 +6330,24 @@ func showBGPPeerRejectedRoutes(peerName string) {
 }
 
 func showBGPNeighbor(neighborIP string) {
-	cmd := exec.Command("pathvector", "status")
-	output, err := cmd.CombinedOutput()
-
+	output, err := exec.Command("pathvector", "status").CombinedOutput()
 	if err != nil && len(output) == 0 {
 		fmt.Printf("error: pathvector command failed: %v\n", err)
 		return
 	}
 
-	lines := strings.Split(string(output), "\n")
-	var matchedPeer string
-	var matchedLine string
-
-	for i, line := range lines {
-		if i == 0 {
-			continue
-		}
-
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		fields := strings.Fields(line)
-		if len(fields) >= 3 {
-			if fields[2] == neighborIP {
-				matchedPeer = fields[0]
-				matchedLine = line
-				break
-			}
+	sessions, _ := parsePathvectorStatus(string(output))
+	var matched []bgpSession
+	for _, session := range sessions {
+		if session.neighbor == neighborIP {
+			matched = append(matched, session)
 		}
 	}
-
-	if matchedPeer == "" {
+	if len(matched) == 0 {
 		fmt.Printf("No BGP neighbor with IP '%s' found\n", neighborIP)
 		return
 	}
-
-	header := lines[0]
-	printWithPager(header + "\n" + matchedLine + "\n")
+	printWithPager(bgpSessionTable(matched))
 }
 
 func showBGPNeighborDetail(neighborIP string) {
@@ -6148,9 +6407,7 @@ func showSystem() {
 	}
 
 	line("Hostname", routerHostname())
-	line("FloofOS", fmt.Sprintf("%s (%s)", floofosRelease(), runtime.GOARCH))
-	line("Model", hardwareModel())
-	line("Kernel", kernelVersion())
+	line("Current time", systemNow().Format("2006-01-02 15:04:05 MST"))
 
 	if data, err := os.ReadFile("/proc/uptime"); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 0 {
@@ -6166,10 +6423,62 @@ func showSystem() {
 	}
 	sessions := len(loginSessions())
 	line("Users", fmt.Sprintf("%d logged in", sessions))
-	line("VPP", vppVersion())
-	line("BIRD", birdVersion())
+	line("Dataplane", dataplaneStatus())
+	line("Control plane", controlPlaneStatus())
+	line("Last commit", lastCommitText())
 
 	fmt.Print(out.String())
+}
+
+func dataplaneStatus() string {
+	threads := vppctl("show", "threads")
+	if !strings.Contains(threads, "vpp_main") {
+		return "VPP not running"
+	}
+	workers := strings.Count(threads, "vpp_wk_")
+	up, total := 0, 0
+	for _, counters := range parseInterfaceCounters(vppctl("show", "interface")) {
+		if counters.name == "local0" {
+			continue
+		}
+		total++
+		if counters.enabled {
+			up++
+		}
+	}
+	return fmt.Sprintf("VPP running, %d %s, %d of %d interfaces up", workers, plural(workers, "worker", "workers"), up, total)
+}
+
+func controlPlaneStatus() string {
+	output := birdc("show", "protocols")
+	if !strings.Contains(output, "Name") {
+		return "BIRD not running"
+	}
+	up, total := 0, 0
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[0] == "Name" || fields[0] == "BIRD" {
+			continue
+		}
+		total++
+		if fields[3] == "up" {
+			up++
+		}
+	}
+	return fmt.Sprintf("BIRD running, %d of %d protocols up", up, total)
+}
+
+func lastCommitText() string {
+	point := rollbackDir + "/0"
+	info, err := os.Stat(point)
+	if err != nil {
+		return "never"
+	}
+	text := info.ModTime().In(systemZone()).Format("2006-01-02 15:04:05 MST") + " by " + commitUser(point)
+	if comment, err := os.ReadFile(point + ".comment"); err == nil && strings.TrimSpace(string(comment)) != "" {
+		text += ", " + strings.TrimSpace(string(comment))
+	}
+	return text
 }
 
 func showSystemTime() {
@@ -6277,114 +6586,6 @@ func showCommitHistory() {
 		return
 	}
 	printWithPager(out.String())
-}
-
-var heapPattern = regexp.MustCompile(`total: ([^,\s]+),\s*used: ([^,\s]+)`)
-
-func readCPUTimes() (float64, float64) {
-	data, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0, 0
-	}
-	fields := strings.Fields(strings.SplitN(string(data), "\n", 2)[0])
-	var total, idle float64
-	for index := 1; index < len(fields) && index < 8; index++ {
-		value, _ := strconv.ParseFloat(fields[index], 64)
-		total += value
-		if index == 4 {
-			idle = value
-		}
-	}
-	return total, idle
-}
-
-func gibibytes(mebibytes int64) string {
-	return fmt.Sprintf("%.1f GiB", float64(mebibytes)/1024)
-}
-
-func showResource() {
-	var out strings.Builder
-	line := func(label, value string) {
-		out.WriteString(fmt.Sprintf("%-18s %s\n", label+":", value))
-	}
-
-	model, cores := "unknown", 0
-	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
-		for _, text := range strings.Split(string(data), "\n") {
-			if key, value, found := strings.Cut(text, ":"); found {
-				switch strings.TrimSpace(key) {
-				case "model name":
-					model = strings.TrimSpace(value)
-				case "processor":
-					cores++
-				}
-			}
-		}
-	}
-	line("CPU", fmt.Sprintf("%s, %d %s", model, cores, plural(cores, "core", "cores")))
-
-	total1, idle1 := readCPUTimes()
-	time.Sleep(200 * time.Millisecond)
-	total2, idle2 := readCPUTimes()
-	if total2 > total1 {
-		line("CPU usage", fmt.Sprintf("%.1f%% (VPP workers poll at 100%%)", (1-(idle2-idle1)/(total2-total1))*100))
-	}
-
-	memory := map[string]int64{}
-	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
-		for _, text := range strings.Split(string(data), "\n") {
-			if fields := strings.Fields(text); len(fields) >= 2 {
-				value, _ := strconv.ParseInt(fields[1], 10, 64)
-				memory[strings.TrimSuffix(fields[0], ":")] = value
-			}
-		}
-	}
-	if memory["MemTotal"] > 0 {
-		totalMB, availableMB := memory["MemTotal"]/1024, memory["MemAvailable"]/1024
-		line("Memory", fmt.Sprintf("%s total, %s used, %s available", gibibytes(totalMB), gibibytes(totalMB-availableMB), gibibytes(availableMB)))
-	}
-	if pages := memory["HugePages_Total"]; pages > 0 {
-		pageMB := memory["Hugepagesize"] / 1024
-		used := pages - memory["HugePages_Free"]
-		line("Hugepages", fmt.Sprintf("%d MiB total (%d MiB pages), %d MiB used, %d MiB free", pages*pageMB, pageMB, used*pageMB, memory["HugePages_Free"]*pageMB))
-	}
-
-	if output, err := exec.Command("vppctl", "show", "memory", "main-heap").CombinedOutput(); err == nil {
-		if match := heapPattern.FindStringSubmatch(string(output)); match != nil {
-			line("VPP main heap", match[1]+" total, "+match[2]+" used")
-		}
-	}
-
-	if output, err := exec.Command("vppctl", "show", "threads").CombinedOutput(); err == nil {
-		if workers := strings.Count(string(output), "vpp_wk_"); workers > 0 {
-			line("VPP workers", strconv.Itoa(workers))
-		}
-	}
-
-	if output, err := exec.Command("vppctl", "show", "interface").CombinedOutput(); err == nil {
-		up, down := 0, 0
-		for _, text := range strings.Split(string(output), "\n") {
-			if fields := strings.Fields(text); len(fields) >= 3 {
-				switch fields[2] {
-				case "up":
-					up++
-				case "down":
-					down++
-				}
-			}
-		}
-		line("Interfaces", fmt.Sprintf("%d total, %d up, %d down", up+down, up, down))
-	}
-
-	if output, err := exec.Command("df", "-h", "/").CombinedOutput(); err == nil {
-		if rows := strings.Split(string(output), "\n"); len(rows) >= 2 {
-			if fields := strings.Fields(rows[1]); len(fields) >= 5 {
-				line("Root filesystem", fmt.Sprintf("%s used of %s (%s)", fields[2], fields[1], fields[4]))
-			}
-		}
-	}
-
-	fmt.Print(out.String())
 }
 
 func cleanBIRDOutput(output string) string {
@@ -6514,67 +6715,6 @@ func executeStartShell() {
 
 var lookupHost = net.LookupIP
 
-func executePing(args []string) {
-	if len(args) < 2 {
-		fmt.Println("error: missing destination")
-		fmt.Println("Usage: ping <address | hostname> [options]")
-		fmt.Println("Type 'ping ?' for help")
-		return
-	}
-
-	resolved, ok := resolvePingTarget(args)
-	if !ok {
-		return
-	}
-	executeVPP(resolved)
-}
-
-func resolvePingTarget(args []string) ([]string, bool) {
-	position, family := 1, ""
-	if args[1] == "ipv4" || args[1] == "ipv6" {
-		position, family = 2, args[1]
-	}
-	if position >= len(args) {
-		return args, true
-	}
-
-	target := args[position]
-	if _, err := netip.ParseAddr(target); err == nil {
-		return args, true
-	}
-
-	addresses, err := lookupHost(target)
-	if err != nil {
-		fmt.Printf("error: cannot resolve %s: %v\n", target, err)
-		if len(nameServers()) == 0 {
-			fmt.Println("no name server is configured, add one with 'set system name-server <IP>'")
-		}
-		return nil, false
-	}
-
-	chosen := ""
-	for _, preferIPv4 := range []bool{true, false} {
-		for _, address := range addresses {
-			isIPv4 := address.To4() != nil
-			if family == "ipv4" && !isIPv4 || family == "ipv6" && isIPv4 || family == "" && isIPv4 != preferIPv4 {
-				continue
-			}
-			if chosen == "" {
-				chosen = address.String()
-			}
-		}
-	}
-	if chosen == "" {
-		fmt.Printf("error: %s has no %s address\n", target, family)
-		return nil, false
-	}
-
-	fmt.Printf("PING %s (%s)\n", target, chosen)
-	resolved := append([]string{}, args...)
-	resolved[position] = chosen
-	return resolved, true
-}
-
 func executeTraceroute(args []string) {
 	if len(args) < 2 {
 		fmt.Println("error: missing destination address")
@@ -6592,16 +6732,20 @@ func executeTraceroute(args []string) {
 		switch args[i] {
 		case "asn":
 			showASN = true
-		case "source":
-			if i+1 < len(args) {
+		case "source", "interface":
+			if i+1 >= len(args) {
+				fmt.Printf("error: missing value after %s\n", args[i])
+				return
+			}
+			if args[i] == "source" {
 				sourceIP = args[i+1]
-				i++
-			}
-		case "interface":
-			if i+1 < len(args) {
+			} else {
 				sourceInterface = args[i+1]
-				i++
 			}
+			i++
+		default:
+			fmt.Printf("unknown input `%s?'\n", args[i])
+			return
 		}
 	}
 
@@ -6781,9 +6925,10 @@ func setHostname(newHostname string) {
 const (
 	backupBaseDir = "/etc/floofos-config"
 	backupDir     = "/etc/floofos-config/backups"
-	rollbackDir   = "/etc/floofos-config/commits"
 	maxRollbacks  = 50
 )
+
+var rollbackDir = "/etc/floofos-config/commits"
 
 var configFiles = []string{
 	"/etc/pathvector.yml",
@@ -6973,6 +7118,7 @@ func createAutoBackup(comment string) {
 	if comment != "" {
 		os.WriteFile(rollback0+".comment", []byte(comment), 0644)
 	}
+	os.WriteFile(rollback0+"/running.conf", []byte(strings.Join(renderRunningConfig(), "\n")+"\n"), 0600)
 }
 
 func backupExport(name string, exportPath string) {
@@ -7100,6 +7246,28 @@ func backupImport(name string, importPath string) {
 	fmt.Println("Reboot required after commit: run 'system reboot'")
 }
 
+var pendingVPPRestore string
+
+func vppConfigFiles() []string {
+	return []string{headVppFile, vppcfgConfigFile, tailVppFile, vppcfgDumpFile}
+}
+
+func vppStatement(statement string) bool {
+	tokens := config.Tokenize(statement)
+	return len(tokens) > 0 && !isFloofOSHelpTopic(tokens) && !routing.IsGrammar(tokens)
+}
+
+func vppFilesDiffer(rollbackPath string) bool {
+	for _, file := range vppConfigFiles() {
+		saved, savedErr := os.ReadFile(filepath.Join(rollbackPath, getFilename(file)))
+		live, liveErr := os.ReadFile(file)
+		if savedErr == nil && (liveErr != nil || !bytes.Equal(saved, live)) {
+			return true
+		}
+	}
+	return false
+}
+
 func restoreRollback(num int) {
 	rollbackPath := fmt.Sprintf("%s/%d", rollbackDir, num)
 
@@ -7109,6 +7277,59 @@ func restoreRollback(num int) {
 		return
 	}
 
+	data, err := os.ReadFile(filepath.Join(rollbackPath, "running.conf"))
+	if err != nil {
+		restoreRollbackFiles(num, rollbackPath)
+		return
+	}
+
+	if !configSession.Open() {
+		configSession.Begin(renderRunningConfig())
+		sessionGeneration = commitGeneration()
+	}
+	var candidate []string
+	for _, statement := range configSession.Active() {
+		if vppStatement(statement) {
+			candidate = append(candidate, statement)
+		}
+	}
+	for _, statement := range strings.Split(string(data), "\n") {
+		if statement = strings.TrimSpace(statement); statement != "" && !vppStatement(statement) {
+			candidate = append(candidate, statement)
+		}
+	}
+	configSession.Replace(candidate)
+
+	pendingVPPRestore = ""
+	if vppFilesDiffer(rollbackPath) {
+		pendingVPPRestore = rollbackPath
+	}
+	hasUnsavedChanges = pendingChangeCount() > 0
+	resetHelpCache()
+
+	logEvent(facilityUser, severityNotice, "ROLLBACK", "user %s loaded rollback %d", eventUser(), num)
+	fmt.Println("load complete")
+	if pendingVPPRestore != "" {
+		fmt.Printf("note: the interface configuration of rollback %d differs, commit loads it for the next reboot\n", num)
+	}
+	fmt.Println("review the changes with 'show compare', then commit, or discard them with 'rollback 0'")
+}
+
+func loadPendingVPPRestore() {
+	if pendingVPPRestore == "" {
+		return
+	}
+	for _, file := range vppConfigFiles() {
+		if data, err := os.ReadFile(filepath.Join(pendingVPPRestore, getFilename(file))); err == nil {
+			os.WriteFile(file, data, 0644)
+		}
+	}
+	markVPPRestore()
+	writeTailJournal(readTailJournal())
+	pendingVPPRestore = ""
+}
+
+func restoreRollbackFiles(num int, rollbackPath string) {
 	if !restoreConfigFiles(rollbackPath) {
 		fmt.Println("Rollback failed")
 		return

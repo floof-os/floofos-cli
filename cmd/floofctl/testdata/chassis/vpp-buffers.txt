@@ -1,0 +1,3 @@
+Pool Name            Index NUMA  Size  Data Size  Total  Avail  Cached   Used  
+default-numa-0         0     0   2496     2048    16799  9755    1010    6034  
+default-numa-1         1     1   2496     2048    16799  16799     0       0   

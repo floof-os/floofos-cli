@@ -261,3 +261,37 @@ func TestSyslogHostStatusFollowsRsyslogMessages(t *testing.T) {
 		t.Fatalf("states = %v", states)
 	}
 }
+
+func TestConfigurationStatementsAreAuditedAsConfig(t *testing.T) {
+	newTestSession(t, nil)
+	previous := auditLog
+	t.Cleanup(func() { auditLog = previous })
+	auditLog = filepath.Join(t.TempDir(), "audit.log")
+
+	auditLogInput(`set system login user ops1 password "Rahasia123"`)
+	auditLogInput("delete system ntp server 192.0.2.10")
+	auditLogInput("show version")
+	currentMode = OperationalMode
+	auditLogInput("show compare")
+
+	data, _ := os.ReadFile(auditLog)
+	log := string(data)
+	for _, want := range []string{"[CONFIG] irsyad: set system login user ops1 password \"****\"", "[CONFIG] irsyad: delete system ntp server 192.0.2.10", "[CMD] irsyad: show version", "[CMD] irsyad: show compare"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("audit log is missing %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "Rahasia123") {
+		t.Fatalf("the audit log must not hold a clear text password:\n%s", log)
+	}
+}
+
+func TestRefusedLoginsAreLoginEvents(t *testing.T) {
+	found := false
+	for _, event := range eventCategories["login"] {
+		found = found || event == "LOGIN_DENIED"
+	}
+	if !found {
+		t.Fatal("show system logging login must list logins refused by the service check")
+	}
+}

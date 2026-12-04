@@ -48,7 +48,7 @@ var (
 	severityNames = []string{"emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"}
 
 	eventCategories = map[string][]string{
-		"login":     {"LOGIN", "LOGIN_FAILED", "LOGOUT"},
+		"login":     {"LOGIN", "LOGIN_FAILED", "LOGIN_DENIED", "LOGOUT"},
 		"commit":    {"COMMIT", "COMMIT_CONFIRMED", "COMMIT_CONFIRM_EXPIRED", "CONFIG_CHANGE", "ROLLBACK"},
 		"interface": {"LINK_UP", "LINK_DOWN"},
 		"routing":   {"BGP_STATE_CHANGED", "OSPF_NEIGHBOR_CHANGED", "BFD_SESSION_UP", "BFD_SESSION_DOWN"},
@@ -76,7 +76,7 @@ func logEvent(facility, severity int, event, format string, args ...interface{})
 }
 
 func sessionLabel() string {
-	tty := currentTTY()
+	tty := loginTTY()
 	suffix := ""
 	if tty != "" {
 		suffix = " (" + tty + ")"
@@ -737,7 +737,7 @@ func showLogViewHelp(args []string) {
 	}
 	helpRow("interface", "Interface up and down events")
 	helpRow("last", "The last N events")
-	helpRow("login", "Logins, failed logins and logouts")
+	helpRow("login", "Logins, failed and refused logins, and logouts")
 	helpRow("routing", "BGP, OSPF and BFD events")
 	helpRow("system", "Service failures, reboots and audit log changes")
 	helpRow("today", "Events of today")

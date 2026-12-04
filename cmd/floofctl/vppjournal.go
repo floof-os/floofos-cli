@@ -14,9 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/floof-os/floofos-cli/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -378,13 +380,36 @@ func scopedPrefix(entry, prefix []string) bool {
 	return len(entry) > len(prefix) && tokensEqual(entry[:len(prefix)], prefix) && entry[len(prefix)] != "table"
 }
 
+func tokenAfter(tokens []string, keyword, fallback string) string {
+	for index := 0; index+1 < len(tokens); index++ {
+		if tokens[index] == keyword {
+			return tokens[index+1]
+		}
+	}
+	return fallback
+}
+
 func vppPinnedName(entry string) string {
 	tokens := strings.Fields(entry)
-	prefix := vppPinnedCreators[vppCommandPath(tokens)]
-	if prefix == "" {
+	if removal, _ := vppRemoval(tokens); removal {
 		return ""
 	}
-	if removal, _ := vppRemoval(tokens); removal {
+	switch vppCommandPath(tokens) {
+	case "create interface memif":
+		return "memif" + tokenAfter(tokens, "socket-id", "0") + "/" + tokenAfter(tokens, "id", "0")
+	case "create host-interface":
+		if name := tokenAfter(tokens, "name", ""); name != "" {
+			return "host-" + name
+		}
+		return ""
+	case "create packet-generator interface":
+		if len(tokens) > 3 {
+			return tokens[3]
+		}
+		return ""
+	}
+	prefix := vppPinnedCreators[vppCommandPath(tokens)]
+	if prefix == "" {
 		return ""
 	}
 	for index := 0; index+1 < len(tokens); index++ {
@@ -634,4 +659,43 @@ func tailRunningConfig() string {
 		output.WriteString("!\n")
 	}
 	return output.String()
+}
+
+func vppcfgLoopbacks() []string {
+	data, err := os.ReadFile(vppcfgDumpFile)
+	if err != nil {
+		return nil
+	}
+	var dump struct {
+		Loopbacks map[string]interface{} `yaml:"loopbacks"`
+	}
+	if yaml.Unmarshal(data, &dump) != nil {
+		return nil
+	}
+	var names []string
+	for name := range dump.Loopbacks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func raiseLoopbacks(changes []config.Change) {
+	loopbacks := vppcfgLoopbacks()
+	if len(loopbacks) == 0 {
+		return
+	}
+	live := parseInterfaceCounters(vppctl("show", "interface"))
+	for _, name := range loopbacks {
+		if state, exists := live[name]; !exists || state.enabled {
+			continue
+		}
+		vppctl("set", "interface", "state", name, "up")
+		for _, change := range changes {
+			if change.New == "set interface state "+name+" down" {
+				fmt.Printf("note: %s stays up, vppcfg keeps every loopback up and brings it up at boot\n", name)
+				fmt.Printf("      delete it with 'delete loopback interface intfc %s' to take it away\n", name)
+			}
+		}
+	}
 }

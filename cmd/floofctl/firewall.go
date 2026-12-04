@@ -11,6 +11,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"regexp"
@@ -581,7 +582,11 @@ func showFirewallFilters(args []string) {
 		if position > 0 {
 			out.WriteString("\n")
 		}
-		out.WriteString(fmt.Sprintf("Filter %s, applied to %s, %s\n", name, filterBindingText(built, name), loaded))
+		binding := "not applied to any interface"
+		if used := filterBindingText(built, name); used != "-" {
+			binding = "applied to " + used
+		}
+		out.WriteString(fmt.Sprintf("Filter %s, %s, %s\n", name, binding, loaded))
 		if filter.Description != "" {
 			out.WriteString("Description: " + filter.Description + "\n")
 		}
@@ -659,6 +664,13 @@ func showFirewallInterfaces(args []string) {
 	printWithPager(formatColumns(rows))
 }
 
+func compactAddress(value string) string {
+	if address, err := netip.ParseAddr(value); err == nil {
+		return address.String()
+	}
+	return value
+}
+
 func logField(message, key string) string {
 	for _, field := range strings.Fields(message) {
 		if value, found := strings.CutPrefix(field, key+"="); found {
@@ -688,7 +700,7 @@ func firewallLogRows(output string, last int) [][]string {
 		if logField(message, "PROTO") == "ICMP" || logField(message, "PROTO") == "ICMPv6" {
 			port = "type " + logField(message, "TYPE")
 		}
-		entries = append(entries, []string{stamp, valueOrDash(logField(message, "IN")), logField(message, "SRC"), logField(message, "DST"),
+		entries = append(entries, []string{stamp, valueOrDash(logField(message, "IN")), compactAddress(logField(message, "SRC")), compactAddress(logField(message, "DST")),
 			valueOrDash(logField(message, "PROTO")), valueOrDash(port), reason})
 	}
 	if len(entries) > last {
